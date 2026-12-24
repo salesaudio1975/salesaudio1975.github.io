@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26B";
+  var VER = "12-24-26C";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -243,7 +243,7 @@
     var tabs = [["week", "Week planner"], ["today", "Today, live"], ["free", "Who's free?"], ["tv", "📺 Shop TV"]];
     var h = demoBar() + '<div class="top"><div class="logo">A<b>B</b></div><div class="tt"><b>Schedule</b><small>Office · ' + esc(shortDay(todayISO())) + ", " + isoToDate(todayISO()).getUTCFullYear() + "</small></div>" +
       '<div class="tabs">' + tabs.map(function (t) { return '<button type="button" class="tab" data-act="otab" data-t="' + t[0] + '" aria-pressed="' + (O.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
-      '<div class="sp"></div><button type="button" class="btn rain" data-act="rain">🌧 Rain day: move a day</button><button type="button" class="btn" data-act="timeoff">🌴 Time off</button>' + (isBoard() && !D.me.crewId ? "" : '<button type="button" class="btn" data-act="mode" data-m="tech" title="Switch to the tech view">🚐 Tech view</button>') + '<button type="button" class="btn dk" data-act="newjob">+ Work order</button></div>';
+      '<div class="sp"></div>' + (isBoard() ? '<button type="button" class="btn" data-act="aiday" title="Paste a day\'s plan and Smart fill makes the work orders">✨ Paste a day\'s plan</button>' : "") + '<button type="button" class="btn rain" data-act="rain">🌧 Rain day: move a day</button><button type="button" class="btn" data-act="timeoff">🌴 Time off</button>' + (isBoard() && !D.me.crewId ? "" : '<button type="button" class="btn" data-act="mode" data-m="tech" title="Switch to the tech view">🚐 Tech view</button>') + '<button type="button" class="btn dk" data-act="newjob">+ Work order</button></div>';
     h += '<div class="wrap">' + leftSide() + '<div class="main">' + (O.tab === "today" ? todayLive() : O.tab === "free" ? freeFull() : weekGrid()) + "</div>" + rightSide() + "</div>";
     return h;
   }
@@ -286,13 +286,14 @@
     var hol = holidayOn(d);
     return '<div class="gh' + (d === todayISO() ? " today" : "") + '">' + DN[dow(d)] + "<small>" + esc(md(d)) + (hol ? " · " + esc(hol.half ? "half day" : hol.note) : "") + "</small></div>";
   }
-  function personCell(p) { return '<div class="pn"><span class="av" style="--c:' + esc(p.color) + '">' + esc(initials(p)) + "</span><div>" + esc(p.name.split(" ")[0] + " " + (p.name.split(" ")[1] || "").slice(0, 1) + ".") + "<small>" + esc(p.role) + "</small></div></div>"; }
+  function personCell(p) { return '<div class="pn"><span class="av" style="--c:' + esc(p.color) + '">' + esc(initials(p)) + "</span><div>" + (p.techColor ? '<i class="tcdot" style="--tc:' + esc(p.techColor) + '"></i>' : "") + esc(p.name.split(" ")[0] + " " + (p.name.split(" ")[1] || "").slice(0, 1) + ".") + "<small>" + esc(p.role) + "</small></div></div>"; }
   function chipHtml(j, pid) {
     var st = j.status === "done" ? '<span class="tag">done</span>' : j.status === "onsite" ? '<span class="tag st">on site</span>' : j.status === "onway" ? '<span class="tag st">on the way</span>' : j.status === "return" ? '<span class="tag q">come back</span>' : "";
     var cf = j.status === "scheduled" ? (j.confirmed ? '<span class="tag">✓ client</span>' : needConfirm(j) ? '<span class="tag q">? client</span>' : "") : "";
     var others = j.crew.filter(function (c) { return c !== pid; }).map(first);
     var draggable = !(isBoard() && j.status !== "scheduled");
-    return '<button type="button" class="chip st-' + j.status + '" draggable="' + draggable + '" data-drag="' + j.id + '" data-from="' + pid + '" data-act="edit" data-id="' + j.id + '" style="--c:' + esc(j.color) + '"><b>' + esc(j.client) + "</b><i>" + esc(span(j)) + (j.title ? " · " + esc(j.title) : "") + (others.length ? " · with " + esc(others.join(", ")) : "") + ((j.stops || []).length ? " · +" + j.stops.length + " stop" + (j.stops.length > 1 ? "s" : "") + ": " + esc(j.stops.map(function (x) { return x.client; }).join(", ")) : "") + "</i>" + cf + st + (j.closeNeeded ? '<span class="tag q">close-out</span>' : "") + "</button>";
+    var tcol = pid && isBoard() ? (person(pid).techColor || "") : "";
+    return '<button type="button" class="chip st-' + j.status + (tcol ? " tc" : "") + (!j.crew.length ? " hold" : "") + '"' + (tcol ? ' data-tc="' + esc(tcol) + '"' : "") + ' draggable="' + draggable + '" data-drag="' + j.id + '" data-from="' + pid + '" data-act="edit" data-id="' + j.id + '" style="--c:' + esc(j.color) + (tcol ? ";--tc:" + esc(tcol) : "") + '"><b>' + esc(j.client) + (j.number ? ' <span style="font-weight:400;color:var(--muted)">' + esc(j.number) + "</span>" : "") + "</b><i>" + esc(span(j)) + (j.title ? " · " + esc(j.title) : "") + (others.length ? " · with " + esc(others.join(", ")) : "") + ((j.stops || []).length ? " · +" + j.stops.length + " stop" + (j.stops.length > 1 ? "s" : "") + ": " + esc(j.stops.map(function (x) { return x.client; }).join(", ")) : "") + "</i>" + cf + st + (j.closeNeeded ? '<span class="tag q">close-out</span>' : "") + "</button>";
   }
   function weekGrid() {
     var days = weekDays();
@@ -322,7 +323,7 @@
       });
     });
     h += "</div></div>";
-    h += '<div class="sub legend">✓ client = the client confirmed the time · ? client = waiting on the client · red outline = someone is double-booked or booked on a day off. Drag a job to another person or day to move it. Tap an empty spot to add a job.</div>';
+    h += '<div class="sub legend">Colors match the board: each job keeps its own color, a tech\'s Settings color shows on the left edge, and dashed orange is a hold with nobody on it. ✓ client = the client confirmed the time · ? client = waiting on the client · red outline = someone is double-booked or booked on a day off. Drag a job to another person or day to move it. Tap an empty spot to add a job.</div>';
     return h;
   }
   function personNow(p) {
@@ -458,7 +459,7 @@
     var isNew = !j; preset = preset || {};
     var crew = j ? j.crew.slice() : preset.pid ? [preset.pid] : [], started = j && j.status !== "scheduled";
     var html = "<h2>" + (isNew ? "New work order" : esc(j.client) + (j.number ? ' <span class="sub">' + esc(j.number) + "</span>" : "")) + "</h2>" +
-      (isNew ? '<div class="fg"><div class="full"><label>Project</label><select data-f="pid"><option value="">One-off job (not a project)</option>' + (D.projects || []).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div class="full" data-oneoff><label>One-off: name and address</label><input data-f="siteName" placeholder="Client name"><input data-f="siteAddress" placeholder="Address" style="margin-top:6px"></div></div>'
+      (isNew ? '<div class="fg"><div class="full"><label>Project</label><select data-f="pid"><option value="">One-off job (not a project)</option>' + (D.projects || []).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div class="full" data-oneoff><label>One-off: name and address</label><input data-f="siteName" placeholder="Client name"><div class="addrbox"><input data-f="siteAddress" data-addr placeholder="Address (start typing)" autocomplete="off" style="margin-top:6px"></div></div></div>'
         : '<div class="sub" style="margin-bottom:10px">' + esc(j.address || "") + ' · <a href="' + esc(BRD.boardLink("?wo=" + encodeURIComponent(j.id))) + '" target="_blank" rel="noopener">Open on the board</a></div>') +
       (started ? '<div class="alert w" style="margin-bottom:10px">This work order has started, so the day and crew are changed on the board.</div>' : "") +
       '<div class="fg"><div class="full"><label>What we\'re doing</label><input data-f="title" value="' + esc(j ? j.title : "") + '"></div>' +
@@ -500,6 +501,52 @@
         closeDialog(); boardDo(BRD.woChange(j.id, ch), "Saved to the board");
       });
     });
+  }
+  /* addresses fill in as you type, from the board's own Google Maps lookup (addressSuggest) */
+  var addrT = 0, addrSeq = 0;
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!t.hasAttribute || !t.hasAttribute("data-addr") || !isBoard()) return; clearTimeout(addrT); var q = t.value.trim(), box = t.parentNode, old = box.querySelector(".addrlist");
+    if (q.length < 4) { if (old) old.remove(); return; } var seq = ++addrSeq;
+    addrT = setTimeout(function () { BRD.addressSuggest(q).then(function (list) { if (seq !== addrSeq || document.activeElement !== t) return; var l = box.querySelector(".addrlist"); if (l) l.remove(); if (!list || !list.length) return;
+      l = document.createElement("div"); l.className = "addrlist"; l.innerHTML = list.map(function (a) { return '<button type="button" data-addrpick="' + esc(a) + '">' + esc(a) + "</button>"; }).join("") + "<div>Suggestions from Google Maps</div>"; box.appendChild(l); }, function () {}); }, 350);
+  }, true);
+  document.addEventListener("mousedown", function (e) { var p = e.target.closest && e.target.closest("[data-addrpick]"); if (!p) return; e.preventDefault(); var inp = p.closest(".addrbox").querySelector("[data-addr]"); inp.value = p.getAttribute("data-addrpick"); addrSeq++; p.parentNode.remove(); inp.dispatchEvent(new Event("change", { bubbles: true })); });
+  function hhmm(t) { var m = String(t || "").toLowerCase().match(/(\d{1,2})(?::?(\d{2}))?\s*(a|p)?/); if (!m) return ""; var h = +m[1], mi = +(m[2] || 0); if (h > 23 || mi > 59) return ""; if (m[3] === "p" && h < 12) h += 12; else if (m[3] === "a" && h === 12) h = 0; else if (!m[3] && h >= 1 && h <= 6) h += 12; return String(h).padStart(2, "0") + ":" + String(mi).padStart(2, "0"); }
+  function addHours(t, n) { var m = toMin(t); if (m == null) return ""; m = Math.min(m + n * 60, 23 * 60 + 59); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
+  /* the board's AI schedule copying: paste the plan, Smart fill (woDayAI) reads it, you check it, then the work orders go on the board */
+  function aiDayDlg() {
+    var d0 = addDays(todayISO(), dow(todayISO()) === 5 ? 3 : 1);
+    dialog('<h2>✨ Paste a day\'s plan</h2><div class="sub" style="margin-bottom:8px">Paste the text, email or calendar notes. The board\'s Smart fill reads it, then you check each work order before it goes on the board.</div><div class="fg"><div><label>Day</label><input type="date" data-a="date" value="' + d0 + '"></div><div></div><div class="full"><label>The plan</label><textarea data-a="text" style="min-height:160px" placeholder="Sam and Dana at Bellamy 8 to 4, trim out. Luis Fenwick rack 9am, then Lakeview 2A TV at 2…"></textarea></div></div><div id="aiOut"></div>' +
+      '<div class="acts"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn pri" data-a="read">Read it</button></div>', function (bg) {
+      var res = null;
+      bg.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-a]"); if (!b || b.tagName !== "BUTTON") return; var a = b.getAttribute("data-a"), date = bg.querySelector("[data-a=date]").value;
+        if (a === "cancel") return closeDialog();
+        if (a === "read") { var tx = bg.querySelector("[data-a=text]").value; if (!tx.trim()) return; b.disabled = true; b.textContent = "Reading…";
+          BRD.aiDay(tx, date, "").then(function (r) { res = r; b.disabled = false; b.textContent = "Read it again"; show(); }, function (e) { b.disabled = false; b.textContent = "Read it"; $("#aiOut").innerHTML = '<div class="alert">' + esc(e.message) + "</div>"; }); return; }
+        if (a === "add") {
+          var picks = [].slice.call(bg.querySelectorAll("[data-aipick]")).filter(function (x) { return x.checked; }).map(function (x) { return res.stops[+x.getAttribute("data-aipick")]; });
+          if (!picks.length) return; b.disabled = true; b.textContent = "Adding…";
+          var made = 0, chain = Promise.resolve();
+          picks.forEach(function (st) { chain = chain.then(function () { return BRD.woNew(aiWo(st, date)).then(function () { made++; }); }); });
+          chain.then(function () { closeDialog(); rebuild(); render(); toast("Added " + made + " work order" + (made > 1 ? "s" : "") + " to the board"); }, function (e) { b.disabled = false; b.textContent = "Add the checked ones"; toast("Added " + made + ". Then: " + e.message); rebuild(); render(); });
+        }
+      });
+      function show() {
+        var st = (res && res.stops) || [];
+        $("#aiOut").innerHTML = (st.length ? "<label>Smart fill found " + st.length + " stop" + (st.length > 1 ? "s" : "") + ". Uncheck any you don't want.</label>" + st.map(function (x, i) {
+          var who = (x.tech_ids || []).map(first).join(", "), q = (x.techs_unknown || []).concat((x.techs_many || []).map(function (m) { return m.name + "?"; }));
+          return '<div class="aistop"><label><input type="checkbox" data-aipick="' + i + '" style="width:auto;margin-top:3px"' + (x.optional ? "" : " checked") + '><span><b>' + esc((hhmm(x.time) ? clock(hhmm(x.time)) + " · " : "") + (x.name || "Stop")) + "</b>" + (x.title ? " · " + esc(x.title) : "") + '<br><span class="sub">' + esc(who || "Nobody yet") + (q.length ? " · not sure who: " + esc(q.join(", ")) : "") + (x.address ? " · " + esc(x.address) : "") + (x.kind && x.kind !== "job" ? " · " + esc(x.kind) : "") + "</span>" +
+            ((x.tasks || []).length || (x.important || []).length ? '<br><span class="sub">' + esc((x.important || []).concat((x.tasks || []).map(function (t) { return t.text; })).join(" · ").slice(0, 200)) + "</span>" : "") + "</span></label></div>";
+        }).join("") : '<div class="empty">No stops came back. Try adding times and names.</div>') + ((res && res.questions) || []).map(function (q) { return '<div class="alert w">' + esc(q) + "</div>"; }).join("");
+        var acts = bg.querySelector(".acts"); if (st.length && !bg.querySelector("[data-a=add]")) acts.insertAdjacentHTML("beforeend", '<button type="button" class="btn pri" data-a="add">Add the checked ones</button>');
+      }
+    });
+  }
+  function aiWo(x, date) {
+    var nm = String(x.name || x.client || "").trim().toLowerCase(), proj = (D.projects || []).filter(function (p) { return p.name.toLowerCase() === nm; })[0];
+    var st = hhmm(x.time) || "08:00", notes = [].concat(x.important || [], (x.tasks || []).map(function (t) { return (t.tech ? t.tech + ": " : "") + t.text; }), (x.bring || []).map(function (b) { return "Bring: " + b; }), x.pick_first ? ["First pick up: " + x.pick_first] : [], x.note ? [x.note] : [], x.call_when_done ? ["Call when done"] : []).join("\n");
+    return { projectId: proj ? proj.id : "", siteName: proj ? "" : (x.name || x.client || "Stop"), siteAddress: proj ? "" : [x.address, x.unit].filter(Boolean).join(" "), sitePhone: x.phone || "", title: x.title || (x.kind && x.kind !== "job" ? x.kind.charAt(0).toUpperCase() + x.kind.slice(1) : ""), date: date, start: st, end: addHours(st, 2), crew: x.tech_ids || [], notes: notes };
   }
   function confirmInline(b, txt) { if (b.getAttribute("data-sure")) return true; b.setAttribute("data-sure", "1"); b.textContent = txt; return false; }
 
@@ -743,6 +790,7 @@
       case "revisit": if (j && isBoard()) { var rw = BRD.raw().workorders[j.id] || {}; BRD.woNew({ projectId: rw.projectId || "", siteName: (rw.site || {}).name, siteAddress: (rw.site || {}).address, title: "Return visit" + (j.title ? " · " + j.title : ""), notes: ((j.log.slice(-1)[0] || {}).t || ""), access: j.gate, crew: [] }).then(function () { return BRD.woChange(j.id, { returnHandled: true }); }).then(function () { rebuild(); render(); toast("Added a return visit to Needs scheduling"); }, function (er) { toast(er.message); }); break; }
       if (j) { var copy = JSON.parse(JSON.stringify(j)); copy.id = uid(); copy.date = null; copy.status = "scheduled"; copy.log = []; copy.photos = []; copy.title = "Return visit" + (j.title ? " · " + j.title : ""); copy.est = (j.log.slice(-1)[0] || {}).t || ""; snapshot("return visit"); j.returnHandled = true; D.jobs.push(copy); save(); render(); toast("Added to Needs scheduling", true); } break;
       case "newjob": editJob(null, { date: b.getAttribute("data-date"), pid: b.getAttribute("data-pid"), unsched: b.getAttribute("data-unsched") }); break;
+      case "aiday": aiDayDlg(); break;
       case "rain": rainDay(b.getAttribute("data-date") || null); break;
       case "timeoff": timeOffDlg(); break;
       case "decideoff": decideOff(b.getAttribute("data-oid")); break;
