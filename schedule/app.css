@@ -154,3 +154,34 @@ body.tech .toast{bottom:96px}
 .addrlist div{font-size:11px;color:var(--muted);padding:4px 10px}
 .aistop{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px}
 .aistop label{display:flex;gap:8px;align-items:flex-start;color:var(--ink);font-size:14px;margin:0}
+/* 12-24-26D: part days, holds, day view */
+.partchip{display:inline-block;font-size:11px;font-weight:600;color:#6b4e00;background:repeating-linear-gradient(135deg,#fff3c4 0 6px,#fde9a0 6px 12px);border:1px solid #e7c75a;border-radius:5px;padding:1px 6px;margin:0 4px 4px 0}
+.chip.calhold{cursor:pointer}
+.holdtag{font-size:11px;letter-spacing:.06em;color:#b25d0c;border:1.5px dashed #e8892b;border-radius:5px;padding:1px 6px;vertical-align:middle}
+.btn.bad{color:#fff;background:var(--bad);border-color:var(--bad)}
+.dv{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.dvrow{display:grid;grid-template-columns:150px 1fr;border-bottom:1px solid var(--line);min-height:58px}
+.dvrow:last-child{border-bottom:0}
+.dvrow.conf .dvtrack{box-shadow:inset 0 0 0 2px var(--bad)}
+.dvname{display:flex;gap:8px;align-items:center;padding:6px 8px;font-size:13px;border-right:1px solid var(--line)}
+.dvname small{display:block;color:var(--muted);font-size:11px}
+.dvtrack{position:relative;cursor:pointer;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/12 - 1px),var(--line) calc(100%/12 - 1px),var(--line) calc(100%/12))}
+.dvtrack.dvlist{display:flex;flex-wrap:wrap;gap:4px;padding:5px;cursor:default;background:none}
+.dvtrack.dvlist .chip{width:auto;margin:0}
+.dvhead{min-height:26px;background:var(--bg)}
+.dvhead .dvtrack{background:none;cursor:default}
+.dvhead .dvtrack span{position:absolute;top:5px;font-size:11px;color:var(--muted);padding-left:3px}
+.dvbar{position:absolute;top:6px;bottom:6px;overflow:hidden;text-align:left;border:0;border-left:4px solid var(--c,#9aa5ae);background:color-mix(in srgb,var(--c,#9aa5ae) 16%,var(--panel));border-radius:6px;padding:3px 6px;font-size:12px;line-height:1.2;white-space:nowrap}
+.dvbar b{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis}.dvbar i{font-style:normal;color:var(--muted);font-size:11px}
+.dvbar.wo{cursor:grab;z-index:2}
+.dvbar.tc{border-left-color:var(--tc)}
+.dvbar.st-done{opacity:.6}.dvbar.st-done b{text-decoration:line-through}
+.dvbar.st-onsite{box-shadow:inset 0 0 0 1px var(--warn)}
+.dvbar.st-return{border-left-color:var(--bad)}
+.dvbar.cal{--c:#9aa5ae;cursor:default;z-index:1;top:10px;bottom:10px}
+.dvbar.part{cursor:default;z-index:1;border-left:0;background:repeating-linear-gradient(135deg,#fff3c4 0 6px,#fde9a0 6px 12px);color:#6b4e00;top:4px;bottom:4px;opacity:.9}
+.dvbar.part.asked{opacity:.6}
+.dvoff{position:absolute;inset:0;display:flex;align-items:center;padding-left:10px;font-size:12px;font-weight:600;color:var(--muted);background:repeating-linear-gradient(135deg,#eef1f3 0 8px,#e3e7ea 8px 16px)}
+.dvoff.asked{background:none;font-weight:500;inset:auto 0 2px 0}
+.dvnow{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);z-index:3;pointer-events:none}
+.seg.vsw{margin-left:12px}.seg.vsw button{font-size:15px;font-weight:700;padding:8px 16px}

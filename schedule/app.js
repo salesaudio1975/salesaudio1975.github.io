@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26C";
+  var VER = "12-24-26D";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -156,6 +156,15 @@
   function needConfirm(j) { return isBoard() ? !!j.askConfirm && !j.confirmed : !j.confirmed; }
   function jobOn(j, date) { return j.date === date || (!!j.endDate && !!j.date && date > j.date && date <= j.endDate); }
   function busyOn(date, pid) { return (D.busy || []).filter(function (b) { return b.date === date && b.person === pid; }); }
+  function partsOn(date, pid) { return (D.parts || []).filter(function (x) { return x.date === date && x.person === pid; }).sort(function (a, b) { return (a.at || "").localeCompare(b.at || ""); }); }
+  function partShort(x) { if (x.kind === "half") return x.half === "AM" ? "Half day (off AM)" : x.half === "PM" ? "Half day (off PM)" : "Half day"; var c = x.at ? clock(x.at) : "";
+    return (x.kind === "leave" ? (c ? "Leaves " + c : "Leaving early") : x.kind === "start" ? (c ? "Starts " + c : "Late start") : (x.word || "Appointment") + (c ? " " + (x.until ? clock(x.at, true) + "–" + clock(x.until) : c) : "")) + (x.status === "requested" ? " (asked)" : ""); }
+  /* the part of the work day a late start, early leave or appointment takes away, in minutes [from, to] */
+  function partBlock(x, dayStart, dayEnd) { var a = toMin(x.at), u = toMin(x.until);
+    if (x.kind === "start") return [dayStart, a != null ? a : dayStart + 120]; if (x.kind === "leave") return [a != null ? a : dayEnd - 120, dayEnd];
+    if (x.kind === "half") return x.half === "PM" ? [12 * 60, dayEnd] : x.half === "AM" ? [dayStart, 12 * 60] : [12 * 60, dayEnd];
+    return a != null ? [a, u != null && u > a ? u : a + 60] : null; }
+  function partChips(date, pid) { return partsOn(date, pid).map(function (x) { return '<span class="partchip" title="' + esc(x.title || "On their calendar") + '">' + esc(partShort(x)) + "</span>"; }).join(""); }
   function needsScheduling(j) { if (!j.date) return true; return isBoard() && !j.crew.length && j.status === "scheduled" && (j.endDate || j.date) >= todayISO(); }
   function jobsOn(date, pid) { return D.jobs.filter(function (j) { return jobOn(j, date) && (!pid || j.crew.indexOf(pid) >= 0); }).sort(function (a, b) { return (toMin(a.start) || 0) - (toMin(b.start) || 0); }); }
   function holidayOn(date) { return D.timeoff.filter(function (o) { return o.person === "*" && o.date === date; })[0]; }
@@ -233,7 +242,9 @@
   /* =========================================================
      OFFICE
      ========================================================= */
-  var O = { tab: "week", weekStart: null, days: 5, picked: null, freeDate: null, freeNeed: 2, dayDate: null };
+  var O = { tab: "week", weekStart: null, days: 5, picked: null, freeDate: null, freeNeed: 2, dayDate: null, view: "week", sort: "az" };
+  try { var op = JSON.parse(localStorage.getItem("abs.sched.office") || "{}"); if (op.view === "day") O.view = "day"; if (op.sort === "time") O.sort = "time"; } catch (e) {}
+  function savePref() { try { localStorage.setItem("abs.sched.office", JSON.stringify({ view: O.view, sort: O.sort })); } catch (e) {} }
   function weekendBusy(x) { return D.jobs.some(function (j) { return jobOn(j, x); }) || (D.holds || []).some(function (h) { return h.date === x; }); }
   function weekDays() { var out = [], d = O.weekStart, n = O.days === 10 ? 14 : 7; for (var i = 0; i < n; i++) { var x = addDays(d, i), w = dow(x); if ((w !== 0 && w !== 6) || O.weekends || weekendBusy(x)) out.push(x); } return out; }
   function office() {
@@ -243,6 +254,7 @@
     var tabs = [["week", "Week planner"], ["today", "Today, live"], ["free", "Who's free?"], ["tv", "📺 Shop TV"]];
     var h = demoBar() + '<div class="top"><div class="logo">A<b>B</b></div><div class="tt"><b>Schedule</b><small>Office · ' + esc(shortDay(todayISO())) + ", " + isoToDate(todayISO()).getUTCFullYear() + "</small></div>" +
       '<div class="tabs">' + tabs.map(function (t) { return '<button type="button" class="tab" data-act="otab" data-t="' + t[0] + '" aria-pressed="' + (O.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
+      '<div class="seg vsw" role="group" aria-label="Week or day"><button type="button" data-act="view" data-v="week" aria-pressed="' + (O.tab === "week" && O.view !== "day") + '">📅 Week</button><button type="button" data-act="view" data-v="day" aria-pressed="' + (O.tab === "week" && O.view === "day") + '">🕘 Day</button></div>' +
       '<div class="sp"></div>' + (isBoard() ? '<button type="button" class="btn" data-act="aiday" title="Paste a day\'s plan and Smart fill makes the work orders">✨ Paste a day\'s plan</button>' : "") + '<button type="button" class="btn rain" data-act="rain">🌧 Rain day: move a day</button><button type="button" class="btn" data-act="timeoff">🌴 Time off</button>' + (isBoard() && !D.me.crewId ? "" : '<button type="button" class="btn" data-act="mode" data-m="tech" title="Switch to the tech view">🚐 Tech view</button>') + '<button type="button" class="btn dk" data-act="newjob">+ Work order</button></div>';
     h += '<div class="wrap">' + leftSide() + '<div class="main">' + (O.tab === "today" ? todayLive() : O.tab === "free" ? freeFull() : weekGrid()) + "</div>" + rightSide() + "</div>";
     return h;
@@ -258,8 +270,9 @@
   function freeInfo(date, pid) {
     var off = isOff(date, pid); if (off) return { free: false, txt: "off · " + (off.note || "time off") };
     var hol = holidayOn(date), dayEnd = hol && hol.half ? 12 * 60 : 16 * 60 + 30, dayStart = 7 * 60 + 30;
-    var js = jobsOn(date, pid).concat(busyOn(date, pid)); if (!js.length) return { free: true, all: true, txt: "all day" + (hol && hol.half ? " (half day)" : "") };
-    var busy = js.map(function (j) { return [j.start ? toMin(j.start) : dayStart, j.end ? toMin(j.end) : dayEnd]; }).sort(function (a, b) { return a[0] - b[0]; });
+    var js = jobsOn(date, pid).concat(busyOn(date, pid)), pb = partsOn(date, pid).filter(function (x) { return x.status === "ok"; }).map(function (x) { return partBlock(x, dayStart, dayEnd); }).filter(Boolean);
+    if (!js.length && !pb.length) return { free: true, all: true, txt: "all day" + (hol && hol.half ? " (half day)" : "") };
+    var busy = js.map(function (j) { return [j.start ? toMin(j.start) : dayStart, j.end ? toMin(j.end) : dayEnd]; }).concat(pb).sort(function (a, b) { return a[0] - b[0]; });
     var gaps = [], cur = dayStart; busy.forEach(function (b) { if (b[0] - cur >= 90) gaps.push([cur, b[0]]); cur = Math.max(cur, b[1]); }); if (dayEnd - cur >= 90) gaps.push([cur, dayEnd]);
     if (!gaps.length) return { free: false, txt: "booked" };
     return { free: true, txt: gaps.map(function (g) { return g[1] >= dayEnd ? "after " + clock(g[0]) : g[0] <= dayStart ? "until " + clock(g[1]) : clock(g[0], true) + "–" + clock(g[1]); }).join(", ") };
@@ -295,16 +308,18 @@
     var tcol = pid && isBoard() ? (person(pid).techColor || "") : "";
     return '<button type="button" class="chip st-' + j.status + (tcol ? " tc" : "") + (!j.crew.length ? " hold" : "") + '"' + (tcol ? ' data-tc="' + esc(tcol) + '"' : "") + ' draggable="' + draggable + '" data-drag="' + j.id + '" data-from="' + pid + '" data-act="edit" data-id="' + j.id + '" style="--c:' + esc(j.color) + (tcol ? ";--tc:" + esc(tcol) : "") + '"><b>' + esc(j.client) + (j.number ? ' <span style="font-weight:400;color:var(--muted)">' + esc(j.number) + "</span>" : "") + "</b><i>" + esc(span(j)) + (j.title ? " · " + esc(j.title) : "") + (others.length ? " · with " + esc(others.join(", ")) : "") + ((j.stops || []).length ? " · +" + j.stops.length + " stop" + (j.stops.length > 1 ? "s" : "") + ": " + esc(j.stops.map(function (x) { return x.client; }).join(", ")) : "") + "</i>" + cf + st + (j.closeNeeded ? '<span class="tag q">close-out</span>' : "") + "</button>";
   }
+  function holdChip(hh) { return '<button type="button" class="chip hold calhold" data-act="hold" data-hid="' + esc(hh.id) + '" title="Hold on the shared calendar. Tap to make it a work order, change it or cancel it."><b>' + esc(String(hh.title || "").replace(/^hold\b\s*[·:-]?\s*/i, "") || "Hold") + "</b><i>" + esc(hh.start ? clock(hh.start, true) + "–" + clock(hh.end || hh.start, true) : "All day") + (hh.type ? " · " + (hh.type === "tech" ? "Tech" : "Installers") : "") + "</i></button>"; }
   function weekGrid() {
+    if (O.view === "day") return dayView();
     var days = weekDays();
     var h = '<div class="bar"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><b style="font-size:16px">Week of ' + esc(md(O.weekStart)) + '</b><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button><div class="sp"></div>' +
-      '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="' + (O.days === 5) + '">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="' + (O.days === 10) + '">2 weeks</button></div><button type="button" class="btn sm" data-act="weekends" aria-pressed="' + !!O.weekends + '">' + (O.weekends ? "Hide weekends" : "Show weekends") + "</button></div>";
+      '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="' + (O.days === 5) + '">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="' + (O.days === 10) + '">2 weeks</button><button type="button" data-act="view" data-v="day" aria-pressed="false">Day</button></div><button type="button" class="btn sm" data-act="weekends" aria-pressed="' + !!O.weekends + '">' + (O.weekends ? "Hide weekends" : "Show weekends") + "</button></div>";
     if (O.picked) { var pj = job(O.picked); if (pj) h += '<div class="alert i" style="margin:0 0 10px">Tap a person and day to put <b>' + esc(pj.client) + "</b> there. <u data-act=\"pick\" data-id=\"" + pj.id + '">Cancel</u></div>'; }
     h += '<div class="gridwrap"><div class="grid" style="grid-template-columns:140px repeat(' + days.length + ',minmax(120px,1fr))"><div class="gh"></div>' + days.map(dayHead).join("");
     var unRow = days.map(function (d) { return { d: d, js: D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs: (D.holds || []).filter(function (x) { return x.date === d; }) }; });
     if (unRow.some(function (x) { return x.js.length || x.hs.length; })) {
       h += '<div class="pn"><span class="av" style="--c:#9aa5ae">?</span><div>Nobody yet<small>Holds and open jobs</small></div></div>';
-      unRow.forEach(function (x) { h += '<div class="cell' + (x.d === todayISO() ? " td" : "") + '">' + x.js.map(function (j) { return chipHtml(j, ""); }).join("") + x.hs.map(function (hh) { return '<div class="chip" style="--c:#a86a00;cursor:default;border-left-style:dashed" title="Hold on the calendar"><b>' + esc(hh.title) + "</b><i>" + esc(hh.start ? clock(hh.start, true) + "–" + clock(hh.end || hh.start, true) : "All day") + " · hold</i></div>"; }).join("") + "</div>"; });
+      unRow.forEach(function (x) { h += '<div class="cell' + (x.d === todayISO() ? " td" : "") + '">' + x.js.map(function (j) { return chipHtml(j, ""); }).join("") + x.hs.map(holdChip).join("") + "</div>"; });
     }
     D.people.forEach(function (p) {
       h += personCell(p);
@@ -315,6 +330,7 @@
         if (hol && !hol.half) h += '<div class="offlbl hol">' + esc(hol.note) + "</div>";
         else if (off) h += '<div class="offlbl">🌴 Off' + (off.note ? " · " + esc(off.note) : "") + "</div>";
         else if (req && req.status === "requested") h += '<div class="offlbl" style="font-weight:500">🌴 Asked off</div>';
+        h += partChips(d, p.id);
         js.forEach(function (j) { h += chipHtml(j, p.id); });
         busyOn(d, p.id).forEach(function (x) { h += '<div class="chip" style="--c:#9aa5ae;cursor:default" title="On their calendar"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + " · calendar</i></div>"; });
         if (ov.length) h += '<span class="flag">Overlap' + (ov[0][2] != null ? " " + clock(ov[0][2], true) + "–" + clock(ov[0][3], true) : "") + "</span>";
@@ -325,6 +341,35 @@
     h += "</div></div>";
     h += '<div class="sub legend">Colors match the board: each job keeps its own color, a tech\'s Settings color shows on the left edge, and dashed orange is a hold with nobody on it. ✓ client = the client confirmed the time · ? client = waiting on the client · red outline = someone is double-booked or booked on a day off. Drag a job to another person or day to move it. Tap an empty spot to add a job.</div>';
     return h;
+  }
+  /* day view: one row per person, bars by the hour (7 AM – 7 PM), like the board's Timeline */
+  var DV_A = 7 * 60, DV_B = 19 * 60;
+  function dvPos(a, b) { a = Math.max(DV_A, a); b = Math.min(DV_B, Math.max(b, a + 20)); return "left:" + ((a - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + "%;width:" + ((b - a) / (DV_B - DV_A) * 100).toFixed(2) + "%"; }
+  function dvJob(j, pid) { var a = j.start ? toMin(j.start) : DV_A + 30, b = j.end ? toMin(j.end) : DV_B - 150, tcol = pid && isBoard() ? (person(pid).techColor || "") : "";
+    return '<button type="button" class="dvbar wo st-' + j.status + (tcol ? " tc" : "") + (!j.crew.length ? " hold" : "") + '" data-act="edit" data-id="' + esc(j.id) + '" draggable="' + !(isBoard() && j.status !== "scheduled") + '" data-drag="' + esc(j.id) + '" data-from="' + esc(pid) + '" style="' + dvPos(a, b) + ";--c:" + esc(j.color) + (tcol ? ";--tc:" + esc(tcol) : "") + '" title="' + esc(j.client + " · " + span(j) + (j.title ? " · " + j.title : "")) + '"><b>' + esc(j.client) + "</b><i>" + esc(span(j) + (j.title ? " · " + j.title : "")) + "</i></button>"; }
+  function firstStart(d, pid) { var m = jobsOn(d, pid).map(function (j) { return j.start ? toMin(j.start) : DV_A; }); var ps = partsOn(d, pid).filter(function (x) { return x.kind === "start" && x.at; }); if (!m.length) return 9999 + (isOff(d, pid) ? 1 : 0); return Math.min.apply(null, m) + (ps.length ? 0 : 0); }
+  function dayView() {
+    var d = O.dayDate || todayISO(), hol = holidayOn(d), now = d === todayISO() ? nowMin() : null;
+    var ppl = D.people.slice(); if (O.sort === "time") ppl.sort(function (a, b) { return firstStart(d, a.id) - firstStart(d, b.id) || a.name.localeCompare(b.name); });
+    var h = '<div class="bar"><button type="button" class="btn" data-act="dgo" data-n="-1" aria-label="Day before">‹</button><b style="font-size:16px">' + esc(longDay(d)) + (hol ? " · " + esc(hol.half ? "half day" : hol.note) : "") + '</b><button type="button" class="btn" data-act="dgo" data-n="1" aria-label="Next day">›</button>' + (d !== todayISO() ? '<button type="button" class="btn" data-act="dgo" data-n="0">Today</button>' : "") + '<div class="sp"></div>' +
+      '<div class="seg" role="group" aria-label="Order"><button type="button" data-act="dsort" data-v="az" aria-pressed="' + (O.sort !== "time") + '">A–Z</button><button type="button" data-act="dsort" data-v="time" aria-pressed="' + (O.sort === "time") + '">By start time</button></div>' +
+      '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="false">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="false">2 weeks</button><button type="button" data-act="view" data-v="day" aria-pressed="true">Day</button></div></div>';
+    if (O.picked) { var pj = job(O.picked); if (pj) h += '<div class="alert i" style="margin:0 0 10px">Tap a person\'s row to put <b>' + esc(pj.client) + "</b> on " + esc(shortDay(d)) + '. <u data-act="pick" data-id="' + pj.id + '">Cancel</u></div>'; }
+    var hrs = ""; for (var m = DV_A; m <= DV_B - 60; m += 60) hrs += '<span style="' + dvPos(m, m + 60) + '">' + esc(clock(m, true).replace(":00", "")) + "</span>";
+    h += '<div class="dv"><div class="dvrow dvhead"><div class="dvname"></div><div class="dvtrack">' + hrs + "</div></div>";
+    var un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
+    if (un.length || hs.length) h += '<div class="dvrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Nobody yet<small>Holds and open jobs</small></div></div><div class="dvtrack dvlist">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div></div>";
+    ppl.forEach(function (p) {
+      var off = isOff(d, p.id), req = offOn(d, p.id), js = jobsOn(d, p.id), ov = overlaps(d, p.id), bars = "";
+      partsOn(d, p.id).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part' + (x.status === "requested" ? " asked" : "") + '" style="' + dvPos(bl[0], bl[1]) + '" title="' + esc(x.title || "") + '"><b>' + esc(partShort(x)) + "</b></div>"; });
+      busyOn(d, p.id).forEach(function (x) { var a = x.start ? toMin(x.start) : DV_A, b = x.end ? toMin(x.end) : DV_B; bars += '<div class="dvbar cal" style="' + dvPos(a, b) + '" title="On their calendar"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + "</i></div>"; });
+      js.forEach(function (j) { bars += dvJob(j, p.id); });
+      if (off) bars = '<div class="dvoff">' + (hol && !hol.half ? esc(hol.note) : "🌴 Off" + (off.note ? " · " + esc(off.note) : "")) + "</div>" + bars;
+      else if (req && req.status === "requested") bars = '<div class="dvoff asked">🌴 Asked off</div>' + bars;
+      if (now != null && now >= DV_A && now <= DV_B) bars += '<i class="dvnow" style="left:' + ((now - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>';
+      h += '<div class="dvrow' + (ov.length || (off && js.length) ? " conf" : "") + '"><div class="dvname">' + personCell(p).replace(/^<div class="pn">|<\/div>$/g, "") + '</div><div class="dvtrack" data-act="dslot" data-pid="' + esc(p.id) + '" data-drop="' + d + "|" + esc(p.id) + '">' + bars + "</div></div>";
+    });
+    return h + '</div><div class="sub legend">Bars run 7 AM to 7 PM. Colored = work order · gray = on their calendar · striped = late start, leaving early or an appointment. Tap an empty spot to add a work order at that time. Drag a bar to another person to move it.</div>';
   }
   function personNow(p) {
     var t = todayISO(), off = isOff(t, p.id); if (off) return { dot: "#9aa5ae", html: "<b>" + esc(first(p.id)) + "</b> off today 🌴" + (off.note && p.id !== "*" ? '<div class="sub">' + esc(off.note) + "</div>" : "") };
@@ -459,17 +504,17 @@
     var isNew = !j; preset = preset || {};
     var crew = j ? j.crew.slice() : preset.pid ? [preset.pid] : [], started = j && j.status !== "scheduled";
     var html = "<h2>" + (isNew ? "New work order" : esc(j.client) + (j.number ? ' <span class="sub">' + esc(j.number) + "</span>" : "")) + "</h2>" +
-      (isNew ? '<div class="fg"><div class="full"><label>Project</label><select data-f="pid"><option value="">One-off job (not a project)</option>' + (D.projects || []).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div class="full" data-oneoff><label>One-off: name and address</label><input data-f="siteName" placeholder="Client name"><div class="addrbox"><input data-f="siteAddress" data-addr placeholder="Address (start typing)" autocomplete="off" style="margin-top:6px"></div></div></div>'
+      (isNew ? (preset.adoptEvent ? '<div class="alert i" style="margin-bottom:10px">From the hold on the shared calendar. Saving turns the hold into this work order.</div>' : "") + '<div class="fg"><div class="full"><label>Project</label><select data-f="pid"><option value="">One-off job (not a project)</option>' + (D.projects || []).map(function (p) { return '<option value="' + esc(p.id) + '"' + (preset.pidSel === p.id ? " selected" : "") + ">" + esc(p.name) + "</option>"; }).join("") + '</select></div><div class="full" data-oneoff><label>One-off: name and address</label><input data-f="siteName" placeholder="Client name" value="' + esc(preset.siteName || "") + '"><div class="addrbox"><input data-f="siteAddress" data-addr placeholder="Address (start typing)" autocomplete="off" style="margin-top:6px" value="' + esc(preset.siteAddress || "") + '"></div></div></div>'
         : '<div class="sub" style="margin-bottom:10px">' + esc(j.address || "") + ' · <a href="' + esc(BRD.boardLink("?wo=" + encodeURIComponent(j.id))) + '" target="_blank" rel="noopener">Open on the board</a></div>') +
       (started ? '<div class="alert w" style="margin-bottom:10px">This work order has started, so the day and crew are changed on the board.</div>' : "") +
-      '<div class="fg"><div class="full"><label>What we\'re doing</label><input data-f="title" value="' + esc(j ? j.title : "") + '"></div>' +
+      '<div class="fg"><div class="full"><label>What we\'re doing</label><input data-f="title" value="' + esc(j ? j.title : preset.title || "") + '"></div>' +
       '<div><label>Day</label><input type="date" data-f="date" value="' + esc(j ? j.date || "" : preset.unsched ? "" : preset.date || todayISO()) + '"' + (started ? " disabled" : "") + '></div>' +
-      '<div style="display:flex;gap:6px"><div style="flex:1"><label>Start</label><input type="time" data-f="start" value="' + esc(j ? j.start : "08:00") + '"' + (started ? " disabled" : "") + '></div><div style="flex:1"><label>End</label><input type="time" data-f="end" value="' + esc(j ? j.end : "12:00") + '"' + (started ? " disabled" : "") + "></div></div>" +
+      '<div style="display:flex;gap:6px"><div style="flex:1"><label>Start</label><input type="time" data-f="start" value="' + esc(j ? j.start : preset.start || "08:00") + '"' + (started ? " disabled" : "") + '></div><div style="flex:1"><label>End</label><input type="time" data-f="end" value="' + esc(j ? j.end : preset.end || "12:00") + '"' + (started ? " disabled" : "") + "></div></div>" +
       '<div class="full"><label>Who</label><div class="crewpick">' + D.people.map(function (p) { return '<button type="button" data-crew="' + p.id + '" aria-pressed="' + (crew.indexOf(p.id) >= 0) + '"' + (started ? " disabled" : "") + ">" + esc(p.name) + "</button>"; }).join("") + '</div><div class="sub" id="crewWarn"></div></div>' +
       '<div><label>Client confirmed?</label><select data-f="confirmed"><option value="">Not yet</option><option value="1"' + (j && j.confirmed ? " selected" : "") + ">Yes, confirmed</option></select></div>" +
       '<div><label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:22px"><input type="checkbox" data-f="outdoor" style="width:auto"' + (j && j.outdoor ? " checked" : "") + "> Outdoor job</label></div>" +
       '<div class="full"><label>Getting in (gate code, parking, pets)</label><input data-f="gate" value="' + esc(j ? j.gate : "") + '"></div>' +
-      '<div class="full"><label>Notes for the crew</label><textarea data-f="notes">' + esc(j ? j.notes : "") + "</textarea></div></div>" +
+      '<div class="full"><label>Notes for the crew</label><textarea data-f="notes">' + esc(j ? j.notes : preset.notes || "") + "</textarea></div></div>" +
       (j && j.taskCount ? '<div class="sub" style="margin-top:8px">' + j.taskCount + " task" + (j.taskCount > 1 ? "s" : "") + " on this work order. Change them on the board.</div>" : "") +
       (j && j.log && j.log.length ? '<div style="margin-top:12px"><label>From the field</label>' + j.log.slice().reverse().map(function (l) { return '<div class="logline">' + esc(stampClock(l.at) + " · " + first(l.who) + ": " + l.t) + (l.part && !l.handled ? ' <button type="button" class="btn sm" data-handled="' + l.at + '">Got it</button>' : "") + "</div>"; }).join("") + "</div>" : "") +
       '<div class="sub" style="margin-top:10px">Saving goes straight to the board. The crew gets the board\'s usual work order email.</div>' +
@@ -494,11 +539,37 @@
         if (isNew) {
           var pid = f("pid").value; if (!pid && !f("siteName").value.trim()) { f("siteName").focus(); f("siteName").placeholder = "Type a name first"; return; }
           b.disabled = true; b.textContent = "Adding…";
-          BRD.woNew({ projectId: pid, siteName: f("siteName").value.trim(), siteAddress: f("siteAddress").value.trim(), title: ch.title, date: ch.date, start: ch.start, end: ch.end, crew: ch.crew, access: ch.access, notes: ch.notes, clientConfirmed: ch.clientConfirmed, outdoor: ch.outdoor })
-            .then(function () { closeDialog(); rebuild(); render(); toast("Added to the board"); }, function (e) { b.disabled = false; b.textContent = "Add to the board"; toast((e && e.message) || "That didn't save."); });
+          BRD.woNew({ projectId: pid, siteName: f("siteName").value.trim(), siteAddress: f("siteAddress").value.trim(), sitePhone: preset.sitePhone || "", adoptEvent: preset.adoptEvent || null, title: ch.title, date: ch.date, start: ch.start, end: ch.end, crew: ch.crew, access: ch.access, notes: ch.notes, clientConfirmed: ch.clientConfirmed, outdoor: ch.outdoor })
+            .then(function () { closeDialog(); rebuild(); render(); toast(preset.adoptEvent ? "The hold is now a work order on the board" : "Added to the board"); }, function (e) { b.disabled = false; b.textContent = "Add to the board"; toast((e && e.message) || "That didn't save."); });
           return;
         }
         closeDialog(); boardDo(BRD.woChange(j.id, ch), "Saved to the board");
+      });
+    });
+  }
+  /* a hold on the shared calendar: make it a work order, change it or cancel it (the board's own updateHold / cancelHold) */
+  function holdDlg(hh) {
+    if (!isBoard()) return; var staff = D.me.staff, cli = hh.cli || {}, title = String(hh.title || "").replace(/^hold\s*[·:-]\s*/i, "");
+    var where = [cli.name || cli.client, cli.address].filter(Boolean).join(" · ");
+    dialog('<h2><span class="holdtag">HOLD</span> ' + esc(title) + "</h2>" + '<div class="sub" style="margin-bottom:10px">' + esc(shortDay(hh.first) + (hh.last && hh.last !== hh.first ? " – " + shortDay(hh.last) : "") + " · " + (hh.start ? clock(hh.start, true) + "–" + clock(hh.end || hh.start, true) : "All day") + (hh.type ? " · for " + (hh.type === "tech" ? "Tech" : "Installers") : "")) + "</div>" +
+      (where ? "<p>" + esc(where) + "</p>" : "") + (hh.desc ? '<div class="logline" style="white-space:pre-wrap">' + esc(hh.desc.replace(/(^|\n)(Client|Address|Phone|Email|Hold for): .*(?=\n|$)/g, "").trim()) + "</div>" : "") +
+      '<div id="holdEdit"></div>' +
+      (staff ? '<div class="acts"><button type="button" class="btn" data-h="cancelhold">Cancel hold</button><div class="sp"></div><button type="button" class="btn" data-h="edit">Edit</button><button type="button" class="btn pri" data-h="adopt">Make a work order</button></div>' : '<p class="sub">Only the office and admins change holds.</p>') +
+      '<div class="acts"><a class="btn" href="' + esc(BRD.boardLink("?view=__holds")) + '" target="_blank" rel="noopener">Holds on the board</a><div class="sp"></div><button type="button" class="btn" data-h="close">Close</button></div>', function (bg) {
+      bg.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-h]"); if (!b) return; var a = b.getAttribute("data-h"), g = function (k) { return bg.querySelector("[data-hf=" + k + "]"); };
+        if (a === "close") return closeDialog();
+        if (a === "adopt") { closeDialog(); editJob(null, { date: hh.first, start: hh.start || "08:30", end: hh.end || "16:00", allDay: !hh.start, title: title, pidSel: cli.projectId || "", siteName: cli.projectId ? "" : (cli.name || cli.client || title), siteAddress: cli.projectId ? "" : (cli.address || ""), sitePhone: cli.phone || "", notes: hh.desc ? hh.desc.replace(/(^|\n)(Client|Address|Phone|Email|Hold for): .*(?=\n|$)/g, "").trim() : "", adoptEvent: { crewId: "__hold", eventId: hh.eventId, calId: hh.id } }); return; }
+        if (a === "cancelhold") { if (b.getAttribute("data-sure") !== "1") { b.setAttribute("data-sure", "1"); b.textContent = "Tap again: delete it from the calendar"; b.classList.add("bad"); return; } b.disabled = true; b.textContent = "Cancelling…";
+          BRD.cancelHold(hh.eventId).then(function () { closeDialog(); rebuild(); render(); toast("Hold cancelled"); }, function (e) { b.disabled = false; b.textContent = "Cancel hold"; toast("Couldn't cancel it: " + ((e && e.message) || "error")); }); return; }
+        if (a === "edit") { var allDay = !hh.start;
+          $("#holdEdit").innerHTML = '<div class="fg" style="margin-top:10px"><div class="full"><label>Note (the first line is the calendar title)</label><textarea data-hf="note">' + esc(title + (hh.desc ? "\n" + hh.desc.replace(/(^|\n)(Client|Address|Phone|Email|Hold for): .*(?=\n|$)/g, "").trim() : "")) + '</textarea></div><div><label>Day</label><input type="date" data-hf="date" value="' + esc(hh.first) + '"></div><div><label>Last day (more than one day)</label><input type="date" data-hf="endDate" value="' + esc(hh.last && hh.last !== hh.first ? hh.last : "") + '"></div>' +
+            '<div><label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:22px"><input type="checkbox" data-hf="allday" style="width:auto"' + (allDay ? " checked" : "") + '> All day</label></div><div style="display:flex;gap:6px"><div style="flex:1"><label>Start</label><input type="time" data-hf="start" value="' + esc(hh.start || "08:30") + '"></div><div style="flex:1"><label>End</label><input type="time" data-hf="end" value="' + esc(hh.end || "16:00") + '"></div></div></div><div class="sub" id="holdErr"></div><div class="acts"><div class="sp"></div><button type="button" class="btn pri" data-h="savehold">Save the hold</button></div>';
+          b.remove(); return; }
+        if (a === "savehold") { var ad = g("allday").checked, o = { eventId: hh.eventId, note: g("note").value, date: g("date").value, endDate: g("endDate").value, start: ad ? "" : g("start").value, end: ad ? "" : g("end").value, cli: hh.cli || null };
+          if (o.endDate && o.endDate > o.date) { o.start = ""; o.end = ""; }
+          var er = !o.note.trim() ? "Type a note for the hold." : !o.date ? "Pick a day." : (o.start && o.end && o.end <= o.start) ? "The end time has to be after the start time, or tick All day." : ""; if (er) { $("#holdErr").innerHTML = '<span style="color:var(--bad)">' + esc(er) + "</span>"; return; }
+          b.disabled = true; b.textContent = "Saving…"; BRD.updateHold(o).then(function () { closeDialog(); rebuild(); render(); toast("Hold updated for " + shortDay(o.date)); }, function (e) { b.disabled = false; b.textContent = "Save the hold"; toast("Couldn't save the hold: " + ((e && e.message) || "error")); }); }
       });
     });
   }
@@ -620,14 +691,15 @@
   }
   function timeOffBoard(forPid) {
     var rows = D.timeoff.filter(function (o) { return o.date >= todayISO() && o.date <= addDays(todayISO(), 45); }).sort(function (a, b) { return a.date.localeCompare(b.date); });
-    dialog("<h2>🌴 Time off</h2>" + (D.me.admin ? '<div class="fg"><div><label>Who</label><select data-t="who">' + D.people.map(function (p) { return '<option value="' + esc(p.email) + '"' + (p.id === forPid ? " selected" : "") + ">" + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label>What</label><select data-t="type"><option>Vacation</option><option>Sick</option><option>Personal</option></select></div>' +
-      '<div><label>From</label><input type="date" data-t="from" value="' + todayISO() + '"></div><div><label>Through</label><input type="date" data-t="to" value="' + todayISO() + '"></div><div class="full"><label>Note</label><input data-t="note"></div></div><div class="acts"><button type="button" class="btn pri" data-t="add">Add on the board</button></div>' : '<p class="sub">Only admins add time off for someone else. Techs ask from their phone.</p>') +
+    dialog("<h2>🌴 Time off</h2>" + (D.me.admin ? '<div class="fg"><div><label>Who</label><select data-t="who">' + D.people.map(function (p) { return '<option value="' + esc(p.email) + '"' + (p.id === forPid ? " selected" : "") + ">" + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label>What</label><select data-t="type"><option>Vacation</option><option>Sick</option><option>Personal</option><option>Late start</option><option>Leave early</option></select></div>' +
+      '<div><label>From</label><input type="date" data-t="from" value="' + todayISO() + '"></div><div><label>Through</label><input type="date" data-t="to" value="' + todayISO() + '"></div><div data-partat style="display:none"><label>At what time</label><input type="time" data-t="at" value="10:00"></div><div class="full"><label>Note</label><input data-t="note"></div></div><div class="acts"><button type="button" class="btn pri" data-t="add">Add on the board</button></div>' : '<p class="sub">Only admins add time off for someone else. Techs ask from their phone.</p>') +
       '<div style="margin-top:12px"><label>Next six weeks</label>' + (rows.length ? rows.map(function (o) { return '<div class="logline">' + esc(shortDay(o.date) + " · " + (o.person === "*" ? "Everyone" : person(o.person).name) + (o.note ? " · " + o.note : "") + (o.status === "requested" ? " · waiting for a yes or no" : "")) + "</div>"; }).join("") : '<div class="empty">Nobody is off.</div>') +
       '</div><div class="acts"><a class="btn" href="' + esc(BRD.boardLink("?view=__timeoff")) + '" target="_blank" rel="noopener">Time off on the board</a><div class="sp"></div><button type="button" class="btn" data-t="close">Close</button></div>', function (bg) {
+      bg.addEventListener("change", function () { var ty = bg.querySelector("[data-t=type]"), pa = bg.querySelector("[data-partat]"); if (ty && pa) { var pt = /late|early/i.test(ty.value); pa.style.display = pt ? "" : "none"; var to = bg.querySelector("[data-t=to]"); if (to) to.disabled = pt; } });
       bg.addEventListener("click", function (ev) {
         var b = ev.target.closest("[data-t]"); if (!b || b.tagName !== "BUTTON") return; var a = b.getAttribute("data-t"); if (a === "close") return closeDialog();
         var g = function (k) { return bg.querySelector("[data-t=" + k + "]"); }; if (!g("from").value) return; b.disabled = true; b.textContent = "Adding…";
-        BRD.askOff({ person: g("who").value, start: g("from").value, end: g("to").value || g("from").value, type: g("type").value, note: g("note").value.trim() })
+        var ptA = /late|early/i.test(g("type").value); BRD.askOff({ person: g("who").value, start: g("from").value, end: ptA ? g("from").value : (g("to").value || g("from").value), type: g("type").value, partAt: ptA ? g("at").value : "", note: g("note").value.trim() })
           .then(function () { return BRD.poll(); }).then(function () { closeDialog(); rebuild(); render(); toast("Time off added on the board"); }, function (e) { b.disabled = false; b.textContent = "Add on the board"; toast((e && e.message) || "That didn't save."); });
       });
     });
@@ -741,7 +813,7 @@
   function techOff(mid) {
     var mine = D.timeoff.filter(function (o) { return o.person === mid && o.date >= todayISO(); }).sort(function (a, b) { return a.date.localeCompare(b.date); });
     return '<div class="tk"><div class="hd"><div class="logo">A<b>B</b></div><div><h1>Time off</h1><div class="sub">Ask for a day and the office gets it</div></div></div><div class="body">' +
-      '<div class="card"><div class="fg"><div><label class="lbl">From</label><input type="date" id="toF" value="' + addDays(todayISO(), 7) + '"></div><div><label class="lbl">Through</label><input type="date" id="toT" value="' + addDays(todayISO(), 7) + '"></div>' + (isBoard() ? '<div class="full"><label class="lbl">What</label><select id="toY"><option>Vacation</option><option>Sick</option><option>Personal</option></select></div>' : "") + '<div class="full"><label class="lbl">' + (isBoard() ? "Note" : "Reason") + ' (optional)</label><input id="toN" placeholder="' + (isBoard() ? "" : "Vacation") + '"></div></div><button type="button" class="big" data-act="askoff">Ask for this time off</button></div>' +
+      '<div class="card"><div class="fg"><div><label class="lbl">From</label><input type="date" id="toF" value="' + addDays(todayISO(), 7) + '"></div><div><label class="lbl">Through</label><input type="date" id="toT" value="' + addDays(todayISO(), 7) + '"></div>' + (isBoard() ? '<div class="full"><label class="lbl">What</label><select id="toY"><option>Vacation</option><option>Sick</option><option>Personal</option><option>Late start</option><option>Leave early</option></select></div><div class="full" id="toAtW" style="display:none"><label class="lbl">At what time</label><input type="time" id="toAt" value="10:00"></div>' : "") + '<div class="full"><label class="lbl">' + (isBoard() ? "Note" : "Reason") + ' (optional)</label><input id="toN" placeholder="' + (isBoard() ? "" : "Vacation") + '"></div></div><button type="button" class="big" data-act="askoff">Ask for this time off</button></div>' +
       '<div class="card"><div class="lbl">Yours</div>' + (mine.length ? mine.map(function (o) { return '<div class="stop"><div style="flex:1"><b>' + esc(shortDay(o.date)) + "</b>" + (o.note ? " · " + esc(o.note) : "") + '</div><span class="pill" style="background:' + (o.status === "ok" ? "var(--ok-soft);color:var(--ok)" : o.status === "denied" ? "var(--bad-soft);color:var(--bad)" : "var(--warn-soft);color:var(--warn)") + '">' + (o.status === "ok" ? "Approved" : o.status === "denied" ? "Not approved" : "Waiting") + "</span></div>"; }).join("") : '<div class="empty">No time off coming up.</div>') + "</div>" +
       '<div class="card"><div class="lbl">Holidays</div>' + D.timeoff.filter(function (o) { return o.person === "*" && o.date >= todayISO(); }).sort(function (a, b) { return a.date.localeCompare(b.date); }).map(function (o) { return '<div class="logline" style="font-size:14px;color:var(--ink)">' + esc(shortDay(o.date) + " · " + o.note + (o.half ? " (half day)" : "")) + "</div>"; }).join("") + "</div></div></div>";
   }
@@ -782,10 +854,15 @@
       case "otab": O.tab = b.getAttribute("data-t"); render(); break;
       case "wk": var n = +b.getAttribute("data-n"); O.weekStart = n ? addDays(O.weekStart, n) : mondayOf(todayISO()); render(); break;
       case "weekends": O.weekends = !O.weekends; render(); break;
-      case "days": O.days = +b.getAttribute("data-n"); render(); break;
+      case "days": O.days = +b.getAttribute("data-n"); O.view = "week"; savePref(); render(); break;
+      case "view": O.tab = "week"; O.view = b.getAttribute("data-v"); if (O.view === "day" && !O.dayPicked) O.dayDate = O.weekStart <= todayISO() && todayISO() < addDays(O.weekStart, 7) ? todayISO() : O.weekStart; savePref(); render(); break;
+      case "dsort": O.sort = b.getAttribute("data-v"); savePref(); render(); break;
+      case "dgo": var dg = +b.getAttribute("data-n"); O.dayDate = dg ? addDays(O.dayDate, dg) : todayISO(); O.dayPicked = 1; O.weekStart = mondayOf(O.dayDate); render(); break;
+      case "dslot": if (O.picked) { moveJob(O.picked, O.dayDate, b.getAttribute("data-pid")); break; } var rc = b.getBoundingClientRect(), mm = DV_A + Math.round(((e.clientX - rc.left) / rc.width) * (DV_B - DV_A) / 30) * 30, st0 = String(Math.floor(mm / 60)).padStart(2, "0") + ":" + String(mm % 60).padStart(2, "0"); editJob(null, { date: O.dayDate, pid: b.getAttribute("data-pid"), start: st0, end: addHours(st0, 2) }); break;
+      case "hold": var hh = (D.holds || []).filter(function (x) { return x.id === b.getAttribute("data-hid"); })[0]; if (hh) holdDlg(hh); break;
       case "dday": var dn = +b.getAttribute("data-n"); O.dayDate = dn ? addDays(O.dayDate, dn) : todayISO(); render(); break;
       case "pick": O.picked = O.picked === id ? null : id; render(); break;
-      case "cell": if (O.picked) { moveJob(O.picked, b.getAttribute("data-date"), b.getAttribute("data-pid")); } else if (e.target === b || e.target.classList.contains("offlbl")) editJob(null, { date: b.getAttribute("data-date"), pid: b.getAttribute("data-pid") }); break;
+      case "cell": if (O.picked) { moveJob(O.picked, b.getAttribute("data-date"), b.getAttribute("data-pid")); } else if (e.target === b || e.target.classList.contains("offlbl") || e.target.classList.contains("partchip")) editJob(null, { date: b.getAttribute("data-date"), pid: b.getAttribute("data-pid") }); break;
       case "edit": if (O.picked && b.closest(".cell")) { var c = b.closest(".cell"); moveJob(O.picked, c.getAttribute("data-date"), c.getAttribute("data-pid")); break; } if (j) editJob(j); break;
       case "revisit": if (j && isBoard()) { var rw = BRD.raw().workorders[j.id] || {}; BRD.woNew({ projectId: rw.projectId || "", siteName: (rw.site || {}).name, siteAddress: (rw.site || {}).address, title: "Return visit" + (j.title ? " · " + j.title : ""), notes: ((j.log.slice(-1)[0] || {}).t || ""), access: j.gate, crew: [] }).then(function () { return BRD.woChange(j.id, { returnHandled: true }); }).then(function () { rebuild(); render(); toast("Added a return visit to Needs scheduling"); }, function (er) { toast(er.message); }); break; }
       if (j) { var copy = JSON.parse(JSON.stringify(j)); copy.id = uid(); copy.date = null; copy.status = "scheduled"; copy.log = []; copy.photos = []; copy.title = "Return visit" + (j.title ? " · " + j.title : ""); copy.est = (j.log.slice(-1)[0] || {}).t || ""; snapshot("return visit"); j.returnHandled = true; D.jobs.push(copy); save(); render(); toast("Added to Needs scheduling", true); } break;
@@ -817,13 +894,14 @@
       case "done": if (isBoard()) { boardDo(BRD.checkOut(j.id, { fieldLog: BRD.fieldLog(j.id, { at: Date.now(), who: mid, t: "Done" }) }), "Checked out. Now close out " + (j.number || "the work order") + " on the board.").then(function () { T.open = j.id; render(); }); break; }
         j.status = "done"; j.doneAt = Date.now(); logTo(j, mid, "Done"); save(); T.open = null; T.tab = "day"; render(); scrollTo(0, 0); toast("Nice work. " + j.client + " is marked done."); break;
       case "askoff": var f = $("#toF").value, to = $("#toT").value || f, nt = $("#toN").value.trim(), k = 0; if (!f) return;
-        if (isBoard()) { b.disabled = true; b.textContent = "Sending…"; BRD.askOff({ start: f, end: to, type: ($("#toY") || {}).value || "Vacation", note: nt }).then(function (r) { return BRD.poll().then(function () { return r; }); }).then(function (r) { rebuild(); render(); toast(r && r.held ? "Sent. It's on hold until an admin says yes." : "Sent to the office. It goes on the calendar."); }, function (er) { b.disabled = false; b.textContent = "Ask for this time off"; toast(er.message); }); break; } for (var dd = f; dd <= to; dd = addDays(dd, 1)) { if (dow(dd) === 0 || dow(dd) === 6) continue; D.timeoff.push({ id: uid(), person: mid, date: dd, note: nt, status: "requested" }); k++; } save(); render(); toast(k ? "Sent. The office will say yes or no." : "Those are weekend days"); break;
+        if (isBoard()) { b.disabled = true; b.textContent = "Sending…"; var tyv = ($("#toY") || {}).value || "Vacation", ptv = /late|early/i.test(tyv); BRD.askOff({ start: f, end: ptv ? f : to, type: tyv, partAt: ptv ? ($("#toAt") || {}).value || "" : "", note: nt }).then(function (r) { return BRD.poll().then(function () { return r; }); }).then(function (r) { rebuild(); render(); toast(r && r.held ? "Sent. It's on hold until an admin says yes." : "Sent to the office. It goes on the calendar."); }, function (er) { b.disabled = false; b.textContent = "Ask for this time off"; toast(er.message); }); break; } for (var dd = f; dd <= to; dd = addDays(dd, 1)) { if (dow(dd) === 0 || dow(dd) === 6) continue; D.timeoff.push({ id: uid(), person: mid, date: dd, note: nt, status: "requested" }); k++; } save(); render(); toast(k ? "Sent. The office will say yes or no." : "Those are weekend days"); break;
     }
   });
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (t.getAttribute("data-in") === "freeDate") { O.freeDate = t.value || O.freeDate; render(); }
     if (t.getAttribute("data-in") === "freeNeed") { O.freeNeed = +t.value; render(); }
+    if (t.id === "toY") { var pw = /late|early/i.test(t.value), w = $("#toAtW"); if (w) w.style.display = pw ? "" : "none"; var tt = $("#toT"); if (tt) tt.disabled = pw; }
     if (t.getAttribute("data-photo") && t.files && t.files[0]) { var j = job(t.getAttribute("data-photo")); if (j) addPhoto(t.files[0], j); }
   });
   /* drag and drop (computer) */
