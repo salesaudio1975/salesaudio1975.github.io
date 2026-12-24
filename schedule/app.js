@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26J";
+  var VER = "12-24-26K";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -444,9 +444,16 @@
     } else { h0 = ""; ppl.forEach(function (p) { prow(p); }); h += h0; }
     return h + '</div><div class="sub legend">Bars run 8:30 AM to 6 PM, longer on a day with an earlier or later job. Colored = work order · gray = on their calendar · striped = late start, leaving early or an appointment. Tap an empty spot to add a work order at that time. Drag a bar to another person to move it.</div>';
   }
+  /* calendar entries for a day, one per entry, with everyone on it (gray, as on the board) */
+  function calsOn(d, pid) { var by = {}; (D.busy || []).filter(function (x) { return x.date === d && (!pid || x.person === pid); }).forEach(function (x) { var k = String(x.title || "").toLowerCase().trim() + "|" + (x.start || "") + "|" + (x.end || ""); (by[k] = by[k] || { x: x, who: [] }); });
+    (D.busy || []).filter(function (x) { return x.date === d; }).forEach(function (x) { var k = String(x.title || "").toLowerCase().trim() + "|" + (x.start || "") + "|" + (x.end || ""); if (by[k] && by[k].who.indexOf(x.person) < 0) by[k].who.push(x.person); });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (toMin(a.x.start) || 0) - (toMin(b.x.start) || 0); }); }
+  function calSpan(x) { return x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day"; }
   function personNow(p) {
     var t = todayISO(), off = isOff(t, p.id); if (off) return { dot: "#9aa5ae", html: "<b>" + esc(first(p.id)) + "</b> off today 🌴" + (off.note && p.id !== "*" ? '<div class="sub">' + esc(off.note) + "</div>" : "") };
-    var js = jobsOn(t, p.id); if (!js.length) return { dot: "#9aa5ae", html: "<b>" + esc(first(p.id)) + "</b> has nothing scheduled today" };
+    var js = jobsOn(t, p.id); if (!js.length) { var cs = calsOn(t, p.id); if (!cs.length) return { dot: "#9aa5ae", html: "<b>" + esc(first(p.id)) + "</b> has nothing scheduled today" };
+      var nm = nowMin(), c0 = cs.filter(function (c) { return !c.x.end || toMin(c.x.end) > nm; })[0] || cs[cs.length - 1], w = c0.who.filter(function (i) { return i !== p.id; }).map(first);
+      return { dot: "#7b8794", html: "<b>" + esc(first(p.id)) + "</b> " + (c0.x.start && toMin(c0.x.start) > nm ? "next on the calendar: " : "on the calendar: ") + esc(c0.x.title) + '<div class="sub">' + esc(calSpan(c0.x)) + (w.length ? " · with " + esc(w.join(", ")) : "") + (cs.length > 1 ? " · " + cs.length + " entries today" : "") + "</div>" }; }
     var cur = js.filter(function (j) { return j.status === "onsite"; })[0], way = js.filter(function (j) { return j.status === "onway"; })[0];
     var next = js.filter(function (j) { return j.status === "scheduled"; })[0], done = js.filter(function (j) { return j.status === "done"; }), back = js.filter(function (j) { return j.status === "return"; })[0];
     if (cur) {
@@ -489,13 +496,13 @@
       }).join("") + (hs.length > 12 ? '<div class="sub" style="margin-top:6px">+' + (hs.length - 12) + " more</div>" : "") : '<div class="okmsg">Nothing to worry about in the next two weeks.</div>') + "</div></div>";
   }
   function todayLive() {
-    var d = O.dayDate, js = jobsOn(d);
+    var d = O.dayDate, js = jobsOn(d), cs = calsOn(d);
     var h = '<div class="bar"><button type="button" class="btn" data-act="dday" data-n="-1" aria-label="Day before">‹</button><b style="font-size:16px">' + esc(relDay(d) === shortDay(d) ? longDay(d) : relDay(d) + " · " + longDay(d)) + '</b><button type="button" class="btn" data-act="dday" data-n="1" aria-label="Next day">›</button><button type="button" class="btn" data-act="dday" data-n="0">Today</button></div>';
     h += '<div class="card day-list">' + (js.length ? js.map(function (j) {
       var st = { scheduled: "Scheduled", onway: "On the way", onsite: "On site", done: "Done", "return": "Needs another visit" }[j.status];
       return '<div class="dj"><div class="tm">' + esc(span(j)) + '</div><div style="flex:1"><b>' + esc(j.client) + "</b> · " + esc(j.title || "") + '<div class="sub">' + esc(j.crew.map(first).join(", ") || "Nobody yet") + " · " + esc(j.address || "") + "</div>" +
         (j.log && j.log.length ? '<div class="logline">' + esc(stampClock(j.log[j.log.length - 1].at) + " " + first(j.log[j.log.length - 1].who) + ": " + j.log[j.log.length - 1].t) + "</div>" : "") + '</div><span class="pill" style="background:var(--soft)">' + esc(st) + '</span><button type="button" class="btn sm" data-act="edit" data-id="' + j.id + '">Open</button></div>';
-    }).join("") : '<div class="empty">Nothing scheduled.</div>') + "</div>";
+    }).join("") : (cs.length ? "" : '<div class="empty">Nothing scheduled.</div>')) + cs.map(function (c) { return '<div class="dj"><div class="tm">' + esc(calSpan(c.x)) + '</div><div style="flex:1"><b>' + esc(c.x.title) + '</b><div class="sub">' + esc(c.who.map(first).join(", ")) + '</div></div><span class="pill" style="background:var(--soft)">Calendar</span></div>'; }).join("") + "</div>";
     var offs = D.people.filter(function (p) { return isOff(d, p.id); }); if (offs.length) h += '<div class="card" style="margin-top:12px"><b>🌴 Off</b> ' + offs.map(function (p) { return esc(first(p.id)); }).join(", ") + "</div>";
     return h;
   }
@@ -509,7 +516,7 @@
     }).join("") + "</div></div>";
     var offT = D.people.filter(function (pp) { return isOff(t, pp.id); }), offM = D.people.filter(function (pp) { return isOff(tm, pp.id); });
     h += "<div><h2>Off today</h2><div style=\"font-size:22px;margin-bottom:22px\">" + (offT.length ? offT.map(function (x) { return esc(x.name); }).join("<br>") : "Everyone's in") + "</div>";
-    h += "<h2>" + esc(relDay(tm)) + "</h2>" + (jobsOn(tm).map(function (j) { return '<div style="margin-bottom:10px"><b>' + esc(clock(j.start, true)) + " " + esc(j.client) + '</b><div style="font-size:16px;color:#93a1ad">' + esc(j.crew.map(first).join(", ")) + "</div></div>"; }).join("") || '<div style="color:#93a1ad">Nothing yet</div>') +
+    h += "<h2>" + esc(relDay(tm)) + "</h2>" + (jobsOn(tm).map(function (j) { return '<div style="margin-bottom:10px"><b>' + esc(clock(j.start, true)) + " " + esc(j.client) + '</b><div style="font-size:16px;color:#93a1ad">' + esc(j.crew.map(first).join(", ")) + "</div></div>"; }).concat(calsOn(tm).map(function (c) { return '<div style="margin-bottom:10px"><b>' + esc((c.x.start ? clock(c.x.start, true) + " " : "") + c.x.title) + '</b><div style="font-size:16px;color:#93a1ad">' + esc(c.who.map(first).join(", ")) + "</div></div>"; })).join("") || '<div style="color:#93a1ad">Nothing yet</div>') +
       (offM.length ? '<div style="margin-top:14px;color:#e0a64a">🌴 Off: ' + offM.map(function (x) { return esc(first(x.id)); }).join(", ") + "</div>" : "") + "</div></div></div>";
     return h;
   }
@@ -830,12 +837,13 @@
     return h;
   }
   function myDay(mid) {
-    var d = T.date, isToday = d === todayISO(), js = jobsOn(d, mid), off = isOff(d, mid), hol = holidayOn(d);
+    var d = T.date, isToday = d === todayISO(), js = jobsOn(d, mid), off = isOff(d, mid), hol = holidayOn(d), cs = calsOn(d, mid);
     var active = js.filter(function (j) { return j.status !== "done" && j.status !== "return"; }), now = active[0];
     var h = '<div class="tk"><div class="hd"><div class="logo">A<b>B</b></div><div style="flex:1"><h1>' + (isToday ? "Your day" : esc(relDay(d))) + '</h1><div class="sub">' + esc(shortDay(d)) + " · " + (js.length ? js.length + " stop" + (js.length > 1 ? "s" : "") : "no stops") + (hol ? " · " + esc(hol.note) + (hol.half ? " (half day)" : "") : "") + '</div></div><button type="button" class="btn sm" data-act="tday" data-n="-1" aria-label="Day before">‹</button><button type="button" class="btn sm" data-act="tday" data-n="1" aria-label="Next day">›</button></div><div class="body">';
     if (!isToday) h += '<button type="button" class="btn sm" data-act="tday" data-n="0" style="margin:0 0 10px">Back to today</button>';
     if (off) h += '<div class="card"><h3>🌴 You\'re off' + (off.note ? " · " + esc(off.note) : "") + "</h3>" + (js.length ? '<div class="sub">But you\'re on the schedule below. Check with the office.</div>' : '<div class="sub">Enjoy it.</div>') + "</div>";
-    if (!js.length && !off) h += '<div class="card"><div class="empty">Nothing on your schedule ' + (isToday ? "today" : "this day") + ".</div></div>";
+    if (cs.length) h += '<div class="card"><div class="lbl">On your calendar</div>' + cs.map(function (c) { var w = c.who.filter(function (i) { return i !== mid; }).map(first); return '<div class="stop" style="cursor:default"><div class="tm">' + esc(c.x.start ? clock(c.x.start, true) : "All day") + (c.x.end ? "<small>to " + esc(clock(c.x.end, true)) + "</small>" : "") + '</div><div style="flex:1"><b>' + esc(c.x.title) + "</b>" + (w.length ? '<div class="sub">With ' + esc(w.join(", ")) + "</div>" : "") + "</div></div>"; }).join("") + '<div class="sub" style="margin-top:6px">From your Google Calendar. Ask the office to change it.</div></div>';
+    if (!js.length && !off && !cs.length) h += '<div class="card"><div class="empty">Nothing on your schedule ' + (isToday ? "today" : "this day") + ".</div></div>";
     if (now) {
       var lbl = now.status === "onsite" ? "On site now" : now.status === "onway" ? "On the way" : (js.indexOf(now) === 0 ? "First stop" : "Next stop");
       var others = now.crew.filter(function (c) { return c !== mid; }).map(first);
@@ -893,12 +901,13 @@
   function techWeek(mid) {
     var t = todayISO(), h = '<div class="tk"><div class="hd"><div class="logo">A<b>B</b></div><div><h1>Your next two weeks</h1><div class="sub">' + esc(person(mid).name) + '</div></div></div><div class="body">';
     for (var i = 0; i < 14; i++) {
-      var d = addDays(t, i); if ((dow(d) === 0 || dow(d) === 6) && !jobsOn(d, mid).length) continue;
-      var js = jobsOn(d, mid), off = isOff(d, mid), hol = holidayOn(d), req = offOn(d, mid);
+      var d = addDays(t, i); if ((dow(d) === 0 || dow(d) === 6) && !jobsOn(d, mid).length && !calsOn(d, mid).length) continue;
+      var cs = calsOn(d, mid), js = jobsOn(d, mid), off = isOff(d, mid), hol = holidayOn(d), req = offOn(d, mid);
       h += '<div class="card"><div style="display:flex;justify-content:space-between"><b>' + esc(relDay(d)) + "</b>" + (relDay(d) !== shortDay(d) ? '<span class="sub">' + esc(shortDay(d)) + "</span>" : "") + "</div>" +
         (hol ? '<div class="sub">' + esc(hol.note) + (hol.half ? " · half day" : "") + "</div>" : "") + (off && !(hol && off === hol) ? '<div class="offlbl" style="text-align:left">🌴 Off' + (off.note ? " · " + esc(off.note) : "") + "</div>" : "") + (req && req.status === "requested" ? '<div class="sub">🌴 You asked for this day off</div>' : "") +
         js.map(function (j) { return '<button type="button" class="stop" data-act="open" data-id="' + j.id + '"><div class="tm">' + esc(clock(j.start, true)) + "<small>to " + esc(clock(j.end, true)) + '</small></div><div style="flex:1"><b>' + esc(j.client) + '</b><div class="sub">' + esc(j.title || "") + "</div></div></button>"; }).join("") +
-        (!js.length && !off ? '<div class="sub">Nothing yet</div>' : "") + "</div>";
+        cs.map(function (c) { return '<div class="stop" style="cursor:default"><div class="tm">' + esc(c.x.start ? clock(c.x.start, true) : "All day") + (c.x.end ? "<small>to " + esc(clock(c.x.end, true)) + "</small>" : "") + '</div><div style="flex:1"><b>' + esc(c.x.title) + '</b><div class="sub">Calendar</div></div></div>'; }).join("") +
+        (!js.length && !off && !cs.length ? '<div class="sub">Nothing yet</div>' : "") + "</div>";
     }
     return h + "</div></div>";
   }
