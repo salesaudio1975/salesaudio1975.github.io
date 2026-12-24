@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26F";
+  var VER = "12-24-26G";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -320,9 +320,10 @@
     if (O.picked) { var pj = job(O.picked); if (pj) h += '<div class="alert i" style="margin:0 0 10px">Tap a person and day to put <b>' + esc(pj.client) + "</b> there. <u data-act=\"pick\" data-id=\"" + pj.id + '">Cancel</u></div>'; }
     h += '<div class="gridwrap"><div class="grid" style="grid-template-columns:140px repeat(' + days.length + ',minmax(120px,1fr))"><div class="gh"></div>' + days.map(dayHead).join("");
     var unRow = days.map(function (d) { return { d: d, js: D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs: (D.holds || []).filter(function (x) { return x.date === d; }) }; });
-    if (unRow.some(function (x) { return x.js.length || x.hs.length; })) {
-      h += '<div class="pn"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>No one on it yet</small></div></div>';
-      unRow.forEach(function (x) { h += '<div class="cell' + (x.d === todayISO() ? " td" : "") + '">' + x.js.map(function (j) { return chipHtml(j, ""); }).join("") + x.hs.map(holdChip).join("") + "</div>"; });
+    unRow.forEach(function (x) { x.nj = noJobHtml(x.d); });
+    if (unRow.some(function (x) { return x.js.length || x.hs.length || x.nj; })) {
+      h += '<div class="pn"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>No one on it · no job yet</small></div></div>';
+      unRow.forEach(function (x) { h += '<div class="cell nscell' + (x.d === todayISO() ? " td" : "") + '">' + x.js.map(function (j) { return chipHtml(j, ""); }).join("") + x.hs.map(holdChip).join("") + x.nj + "</div>"; });
     }
     D.people.forEach(function (p) {
       h += personCell(p);
@@ -369,6 +370,9 @@
     var busyIds = {}; groups.forEach(function (g) { g.ids.forEach(function (i) { busyIds[i] = 1; }); });
     return { groups: groups, free: D.people.filter(function (p) { return !busyIds[p.id] && !isOff(d, p.id); }), off: D.people.filter(function (p) { return !busyIds[p.id] && isOff(d, p.id); }) };
   }
+  /* people with no job that day and not off: shown in the Not scheduled row, apart from the jobs */
+  function noJob(d) { return D.people.filter(function (p) { return !jobsOn(d, p.id).length && !isOff(d, p.id); }); }
+  function noJobHtml(d) { var l = noJob(d); return l.length ? '<div class="nojob"><span class="njl">No job yet</span>' + l.map(function (p) { var pt = partsOn(d, p.id); return '<button type="button" class="njp" data-act="newjob" data-date="' + d + '" data-pid="' + esc(p.id) + '" title="Add a work order for ' + esc(p.name) + '"><i style="background:' + esc(p.color) + '"></i>' + esc(first(p.id)) + (pt.length ? " · " + esc(partShort(pt[0])) : "") + "</button>"; }).join("") + "</div>" : ""; }
   function teamName(ids) { return ids.map(function (i) { return first(i); }).join(" + "); }
   function teamAv(ids) { return '<span class="avs">' + ids.slice(0, 4).map(function (i) { var p = person(i); return '<span class="av" style="--c:' + esc(p.color) + '">' + esc(initials(p)) + "</span>"; }).join("") + "</span>"; }
   function weekTeams() {
@@ -381,7 +385,7 @@
       h += '<div class="cell tcol' + (d === todayISO() ? " td" : "") + '">';
       if (un.length || hs.length) h += '<div class="team nob"><div class="tn">Not scheduled</div>' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>";
       t.groups.forEach(function (g) { h += '<div class="team' + (g.ids.length > 1 ? " multi" : "") + '"><div class="tn">' + teamAv(g.ids) + "<b>" + esc(teamName(g.ids)) + "</b></div>" + g.ids.map(function (i) { return partsOn(d, i).map(function (x) { return '<span class="partchip" title="' + esc(x.title || "") + '">' + esc(first(i) + ": " + partShort(x)) + "</span>"; }).join(""); }).join("") + g.jobs.map(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); return chipHtml(j, "").replace("</i>", (miss.length && g.ids.length > 1 ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); }).join("") + "</div>"; });
-      if (t.free.length) h += '<div class="tfree">Free: ' + esc(t.free.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
+      h += noJobHtml(d);
       if (t.off.length) h += '<div class="tfree off">🌴 Off: ' + esc(t.off.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
       h += "</div>";
     });
@@ -398,7 +402,8 @@
     if (stretched) h += '<div class="alert i" style="margin:0 0 10px">Showing ' + esc(clock(DV_A) + " to " + clock(DV_B)) + " because something that day starts earlier or ends later than 8:30 AM to 6 PM.</div>";
     h += '<div class="dv"><div class="dvrow dvhead"><div class="dvname"></div><div class="dvtrack">' + hrs + "</div></div>";
     var un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
-    if (un.length || hs.length) h += '<div class="dvrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>No one on it yet</small></div></div><div class="dvtrack dvlist">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div></div>";
+    var nj = noJobHtml(d);
+    if (un.length || hs.length || nj) h += '<div class="dvrow nsrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>Jobs with no one on them · people with no job</small></div></div><div class="dvtrack dvlist">' + (un.length || hs.length ? '<div class="nsjobs">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>" : '<div class="nsjobs none">Every job has someone on it.</div>') + nj + "</div></div>";
     if (O.group === "team") { var tt = teamsOn(d), solo = {};
       tt.groups.forEach(function (g) { if (g.ids.length < 2) { solo[g.ids[0]] = 1; return; } var bars = "";
         g.ids.forEach(function (i) { partsOn(d, i).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part" style="' + dvPos(bl[0], bl[1]) + '"><b>' + esc(first(i) + ": " + partShort(x)) + "</b></div>"; }); });
@@ -553,7 +558,7 @@
     var crew = j ? j.crew.slice() : preset.pid ? [preset.pid] : [], started = j && j.status !== "scheduled";
     var html = "<h2>" + (isNew ? "New work order" : esc(j.client) + (j.number ? ' <span class="sub">' + esc(j.number) + "</span>" : "")) + "</h2>" +
       (isNew ? (preset.adoptEvent ? '<div class="alert i" style="margin-bottom:10px">From the hold on the shared calendar. Saving turns the hold into this work order.</div>' : "") + '<div class="fg"><div class="full"><label>Project</label><select data-f="pid"><option value="">One-off job (not a project)</option>' + (D.projects || []).map(function (p) { return '<option value="' + esc(p.id) + '"' + (preset.pidSel === p.id ? " selected" : "") + ">" + esc(p.name) + "</option>"; }).join("") + '</select></div><div class="full" data-oneoff><label>One-off: name and address</label><input data-f="siteName" placeholder="Client name" value="' + esc(preset.siteName || "") + '"><div class="addrbox"><input data-f="siteAddress" data-addr placeholder="Address (start typing)" autocomplete="off" style="margin-top:6px" value="' + esc(preset.siteAddress || "") + '"></div></div></div>'
-        : '<div class="sub" style="margin-bottom:10px">' + esc(j.address || "") + ' · <a href="' + esc(BRD.boardLink("?wo=" + encodeURIComponent(j.id))) + '" target="_blank" rel="noopener">Open on the board</a></div>') +
+        : (j.projectId ? '<div class="sub" style="margin-bottom:10px">' + esc(j.address || "") + ' · <a href="' + esc(BRD.boardLink("?wo=" + encodeURIComponent(j.id))) + '" target="_blank" rel="noopener">Open on the board</a></div>' : '<div class="fg" style="margin-bottom:10px"><div class="full"><label>Address</label><div class="addrbox"><input data-f="siteAddress" data-addr placeholder="Address (start typing)" autocomplete="off" value="' + esc(((BRD.raw().workorders[j.id] || {}).site || {}).address || "") + '"></div><div class="sub"><a href="' + esc(BRD.boardLink("?wo=" + encodeURIComponent(j.id))) + '" target="_blank" rel="noopener">Open on the board</a></div></div></div>')) +
       (started ? '<div class="alert w" style="margin-bottom:10px">This work order has started, so the day and crew are changed on the board.</div>' : "") +
       '<div class="fg"><div class="full"><label>What we\'re doing</label><input data-f="title" value="' + esc(j ? j.title : preset.title || "") + '"></div>' +
       '<div><label>Day</label><input type="date" data-f="date" value="' + esc(j ? j.date || "" : preset.unsched ? "" : preset.date || todayISO()) + '"' + (started ? " disabled" : "") + '></div>' +
@@ -591,6 +596,7 @@
             .then(function () { closeDialog(); rebuild(); render(); toast(preset.adoptEvent ? "The hold is now a work order on the board" : "Added to the board"); }, function (e) { b.disabled = false; b.textContent = "Add to the board"; toast((e && e.message) || "That didn't save."); });
           return;
         }
+        if (!j.projectId && f("siteAddress")) { var rs = (BRD.raw().workorders[j.id] || {}).site || {}, na = f("siteAddress").value.trim(); if (na !== String(rs.address || "")) { var ns = {}; for (var sk in rs) ns[sk] = rs[sk]; ns.address = na; ch.site = ns; } }
         closeDialog(); boardDo(BRD.woChange(j.id, ch), "Saved to the board");
       });
     });
@@ -623,13 +629,28 @@
   }
   /* addresses fill in as you type, from the board's own Google Maps lookup (addressSuggest) */
   var addrT = 0, addrSeq = 0;
+  function addrMsg(box, txt) { var m = box.querySelector(".addrmsg"); if (!txt) { if (m) m.remove(); return; } if (!m) { m = document.createElement("div"); m.className = "addrmsg"; box.appendChild(m); } m.textContent = txt; }
+  function addrClose(box) { var l = box && box.querySelector(".addrlist"); if (l) l.remove(); }
+  function addrPick(btn) { var box = btn.closest(".addrbox"), inp = box.querySelector("[data-addr]"); inp.value = btn.getAttribute("data-addrpick"); addrSeq++; addrClose(box); addrMsg(box, ""); inp.dispatchEvent(new Event("change", { bubbles: true })); }
   document.addEventListener("input", function (e) {
-    var t = e.target; if (!t.hasAttribute || !t.hasAttribute("data-addr") || !isBoard()) return; clearTimeout(addrT); var q = t.value.trim(), box = t.parentNode, old = box.querySelector(".addrlist");
-    if (q.length < 4) { if (old) old.remove(); return; } var seq = ++addrSeq;
-    addrT = setTimeout(function () { BRD.addressSuggest(q).then(function (list) { if (seq !== addrSeq || document.activeElement !== t) return; var l = box.querySelector(".addrlist"); if (l) l.remove(); if (!list || !list.length) return;
-      l = document.createElement("div"); l.className = "addrlist"; l.innerHTML = list.map(function (a) { return '<button type="button" data-addrpick="' + esc(a) + '">' + esc(a) + "</button>"; }).join("") + "<div>Suggestions from Google Maps</div>"; box.appendChild(l); }, function () {}); }, 350);
+    var t = e.target; if (!t.hasAttribute || !t.hasAttribute("data-addr") || !isBoard()) return; clearTimeout(addrT); var q = t.value.trim(), box = t.parentNode;
+    if (q.length < 4) { addrClose(box); addrMsg(box, ""); return; } var seq = ++addrSeq;
+    addrT = setTimeout(function () {
+      addrMsg(box, "Looking up the address…"); var slow = setTimeout(function () { if (seq === addrSeq) addrMsg(box, "Still looking it up with Google Maps… you can keep typing."); }, 4000);
+      BRD.addressSuggest(q).then(function (list) { clearTimeout(slow); if (seq !== addrSeq) return; addrClose(box);
+        if (!list || !list.length) { addrMsg(box, "Google Maps didn't find a match. Type the full address. It still saves."); return; } addrMsg(box, "");
+        if (!box.contains(document.activeElement)) return;
+        var l = document.createElement("div"); l.className = "addrlist"; l.setAttribute("role", "listbox"); l.innerHTML = list.map(function (a, i) { return '<button type="button" class="' + (i === 0 ? "on" : "") + '" data-addrpick="' + esc(a) + '">' + esc(a) + "</button>"; }).join("") + "<div>Suggestions from Google Maps</div>"; box.appendChild(l); },
+        function (er) { clearTimeout(slow); if (seq !== addrSeq) return; addrMsg(box, "Couldn't look up addresses right now" + (er && er.message ? " (" + er.message + ")" : "") + ". Type the full address. It still saves."); });
+    }, 300);
   }, true);
-  document.addEventListener("mousedown", function (e) { var p = e.target.closest && e.target.closest("[data-addrpick]"); if (!p) return; e.preventDefault(); var inp = p.closest(".addrbox").querySelector("[data-addr]"); inp.value = p.getAttribute("data-addrpick"); addrSeq++; p.parentNode.remove(); inp.dispatchEvent(new Event("change", { bubbles: true })); });
+  /* pick with a tap, a click or the keyboard */
+  document.addEventListener("pointerdown", function (e) { var p = e.target.closest && e.target.closest("[data-addrpick]"); if (!p) return; e.preventDefault(); addrPick(p); }, true);
+  document.addEventListener("mousedown", function (e) { var p = e.target.closest && e.target.closest("[data-addrpick]"); if (!p) return; e.preventDefault(); addrPick(p); }, true);
+  document.addEventListener("keydown", function (e) { var t = e.target; if (!t.hasAttribute || !t.hasAttribute("data-addr")) return; var l = t.parentNode.querySelector(".addrlist"); if (!l) return; var its = [].slice.call(l.querySelectorAll("button")), i = its.findIndex(function (x) { return x.classList.contains("on"); });
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); its.forEach(function (x) { x.classList.remove("on"); }); i = (i + (e.key === "ArrowDown" ? 1 : -1) + its.length) % its.length; its[i].classList.add("on"); }
+    else if (e.key === "Enter" && i >= 0) { e.preventDefault(); addrPick(its[i]); } else if (e.key === "Escape") { e.stopPropagation(); addrClose(t.parentNode); } }, true);
+  document.addEventListener("focusout", function (e) { var t = e.target; if (t.hasAttribute && t.hasAttribute("data-addr")) setTimeout(function () { if (!t.parentNode.contains(document.activeElement)) addrClose(t.parentNode); }, 200); }, true);
   function hhmm(t) { var m = String(t || "").toLowerCase().match(/(\d{1,2})(?::?(\d{2}))?\s*(a|p)?/); if (!m) return ""; var h = +m[1], mi = +(m[2] || 0); if (h > 23 || mi > 59) return ""; if (m[3] === "p" && h < 12) h += 12; else if (m[3] === "a" && h === 12) h = 0; else if (!m[3] && h >= 1 && h <= 6) h += 12; return String(h).padStart(2, "0") + ":" + String(mi).padStart(2, "0"); }
   function addHours(t, n) { var m = toMin(t); if (m == null) return ""; m = Math.min(m + n * 60, 23 * 60 + 59); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
   /* the board's AI schedule copying: paste the plan, Smart fill (woDayAI) reads it, you check it, then the work orders go on the board */
@@ -647,6 +668,7 @@
           var picks = [].slice.call(bg.querySelectorAll("[data-aipick]")).filter(function (x) { return x.checked; }).map(function (x) { return res.stops[+x.getAttribute("data-aipick")]; });
           if (!picks.length) return; b.disabled = true; b.textContent = "Adding…";
           var made = 0, chain = Promise.resolve();
+          [].slice.call(bg.querySelectorAll("[data-aiaddr]")).forEach(function (inp) { var sx = res.stops[+inp.getAttribute("data-aiaddr")]; if (sx) { sx.address = inp.value.trim(); sx.unit = ""; } });
           picks.forEach(function (st) { chain = chain.then(function () { return BRD.woNew(aiWo(st, date)).then(function () { made++; }); }); });
           chain.then(function () { closeDialog(); rebuild(); render(); toast("Added " + made + " work order" + (made > 1 ? "s" : "") + " to the board"); }, function (e) { b.disabled = false; b.textContent = "Add the checked ones"; toast("Added " + made + ". Then: " + e.message); rebuild(); render(); });
         }
@@ -655,15 +677,17 @@
         var st = (res && res.stops) || [];
         $("#aiOut").innerHTML = (st.length ? "<label>Smart fill found " + st.length + " stop" + (st.length > 1 ? "s" : "") + ". Uncheck any you don't want.</label>" + st.map(function (x, i) {
           var who = (x.tech_ids || []).map(first).join(", "), q = (x.techs_unknown || []).concat((x.techs_many || []).map(function (m) { return m.name + "?"; }));
-          return '<div class="aistop"><label><input type="checkbox" data-aipick="' + i + '" style="width:auto;margin-top:3px"' + (x.optional ? "" : " checked") + '><span><b>' + esc((hhmm(x.time) ? clock(hhmm(x.time)) + " · " : "") + (x.name || "Stop")) + "</b>" + (x.title ? " · " + esc(x.title) : "") + '<br><span class="sub">' + esc(who || "Nobody yet") + (q.length ? " · not sure who: " + esc(q.join(", ")) : "") + (x.address ? " · " + esc(x.address) : "") + (x.kind && x.kind !== "job" ? " · " + esc(x.kind) : "") + "</span>" +
+          return '<div class="aistop"><label><input type="checkbox" data-aipick="' + i + '" style="width:auto;margin-top:3px"' + (x.optional ? "" : " checked") + '><span><b>' + esc((hhmm(x.time) ? clock(hhmm(x.time)) + " · " : "") + (x.name || "Stop")) + "</b>" + (x.title ? " · " + esc(x.title) : "") + '<br><span class="sub">' + esc(who || "Nobody yet") + (q.length ? " · not sure who: " + esc(q.join(", ")) : "") + (x.kind && x.kind !== "job" ? " · " + esc(x.kind) : "") + "</span>" +
+            (aiProj(x) ? '<br><span class="sub">Project: ' + esc(aiProj(x).name) + "</span>" : '<div class="addrbox" style="margin-top:4px"><input data-aiaddr="' + i + '" data-addr placeholder="Address (start typing)" autocomplete="off" value="' + esc([x.address, x.unit].filter(Boolean).join(" ")) + '"></div>') +
             ((x.tasks || []).length || (x.important || []).length ? '<br><span class="sub">' + esc((x.important || []).concat((x.tasks || []).map(function (t) { return t.text; })).join(" · ").slice(0, 200)) + "</span>" : "") + "</span></label></div>";
         }).join("") : '<div class="empty">No stops came back. Try adding times and names.</div>') + ((res && res.questions) || []).map(function (q) { return '<div class="alert w">' + esc(q) + "</div>"; }).join("");
         var acts = bg.querySelector(".acts"); if (st.length && !bg.querySelector("[data-a=add]")) acts.insertAdjacentHTML("beforeend", '<button type="button" class="btn pri" data-a="add">Add the checked ones</button>');
       }
     });
   }
+  function aiProj(x) { var nm = String(x.name || x.client || "").trim().toLowerCase(); return (D.projects || []).filter(function (p) { return p.name.toLowerCase() === nm; })[0] || null; }
   function aiWo(x, date) {
-    var nm = String(x.name || x.client || "").trim().toLowerCase(), proj = (D.projects || []).filter(function (p) { return p.name.toLowerCase() === nm; })[0];
+    var proj = aiProj(x);
     var st = hhmm(x.time) || "08:00", notes = [].concat(x.important || [], (x.tasks || []).map(function (t) { return (t.tech ? t.tech + ": " : "") + t.text; }), (x.bring || []).map(function (b) { return "Bring: " + b; }), x.pick_first ? ["First pick up: " + x.pick_first] : [], x.note ? [x.note] : [], x.call_when_done ? ["Call when done"] : []).join("\n");
     return { projectId: proj ? proj.id : "", siteName: proj ? "" : (x.name || x.client || "Stop"), siteAddress: proj ? "" : [x.address, x.unit].filter(Boolean).join(" "), sitePhone: x.phone || "", title: x.title || (x.kind && x.kind !== "job" ? x.kind.charAt(0).toUpperCase() + x.kind.slice(1) : ""), date: date, start: st, end: addHours(st, 2), crew: x.tech_ids || [], notes: notes };
   }
