@@ -231,3 +231,7 @@ body.tech .toast{bottom:96px}
 .dvteamlbl{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:13px;background:var(--accent-soft)}
 .dvteamlbl span{color:var(--muted);font-size:12px}
 .dvteamlbl.solo{background:var(--soft);margin-top:6px}
+.chip.calchip{--c:#9aa5ae;cursor:default}
+.njp.named{border-color:#e7c75a;background:var(--warn-soft);color:var(--warn);cursor:default}
+.dvbar.cal.named{background:transparent;border:1.5px dashed var(--muted);border-left-width:4px;z-index:0}
+.dvbar.cal.named{top:auto;bottom:2px;height:16px;padding:0 6px;z-index:3;background:var(--panel);font-size:10px;line-height:14px}.dvbar.cal.named b{display:inline;font-size:10px}.dvbar.cal.named i{display:none}

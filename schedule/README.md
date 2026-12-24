@@ -1,6 +1,6 @@
 # Schedule (apps.audio1975.com/schedule)
 
-Office and tech schedule app. Version 12-24-26I.
+Office and tech schedule app. Version 12-24-26J.
 
 - **Office** (`#office`): week planner by person and day, drag jobs to move them, Needs scheduling, Who's free, Right now, Heads up, Rain day, Shop TV.
 - **Tech** (`#tech`): your day, On my way / I'm here / Done, tasks, grab-from-the-shop list, notes to the office, running late, need a part, come back, week, time off.

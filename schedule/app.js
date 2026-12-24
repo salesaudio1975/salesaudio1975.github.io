@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26I";
+  var VER = "12-24-26J";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -149,7 +149,7 @@
   function snapshot(label) { if (isBoard()) return; undoStack.push({ label: label, data: JSON.stringify(D) }); if (undoStack.length > 20) undoStack.shift(); }
   function undo() { var u = undoStack.pop(); if (!u) return; D = JSON.parse(u.data); save(); render(); toast("Undone: " + u.label); }
   function person(id) { return D.people.filter(function (p) { return p.id === id; })[0] || { id: id, name: "?", color: "#888", role: "" }; }
-  function first(id) { return person(id).name.split(" ")[0]; }
+  function first(id) { var p = person(id), w = p.name.split(" "), f = w[0]; if (w.length > 1 && D.people.some(function (q) { return q.id !== id && q.name.split(" ")[0] === f; })) return f + " " + w[w.length - 1].charAt(0) + "."; return f; }
   function initials(p) { return p.name.split(/\s+/).map(function (x) { return x[0]; }).join("").slice(0, 2).toUpperCase(); }
   function job(id) { return D.jobs.filter(function (j) { return j.id === id; })[0]; }
   /* on the board, a job only asks for a client confirmation after it's been moved here (the board itself doesn't track it) */
@@ -271,6 +271,7 @@
   }
   function freeInfo(date, pid) {
     var off = isOff(date, pid); if (off) return { free: false, txt: "off · " + (off.note || "time off") };
+    var nmd = namedIn(date, pid); if (nmd) return { free: false, txt: "named in “" + String(nmd.title).slice(0, 40) + "”" };
     var hol = holidayOn(date), dayEnd = hol && hol.half ? 12 * 60 : 16 * 60 + 30, dayStart = 7 * 60 + 30;
     var js = jobsOn(date, pid).concat(busyOn(date, pid)), pb = partsOn(date, pid).filter(function (x) { return x.status === "ok"; }).map(function (x) { return partBlock(x, dayStart, dayEnd); }).filter(Boolean);
     if (!js.length && !pb.length) return { free: true, all: true, txt: "all day" + (hol && hol.half ? " (half day)" : "") };
@@ -336,7 +337,7 @@
         else if (req && req.status === "requested") h += '<div class="offlbl" style="font-weight:500">🌴 Asked off</div>';
         h += partChips(d, p.id);
         js.forEach(function (j) { h += chipHtml(j, p.id); });
-        busyOn(d, p.id).forEach(function (x) { h += '<div class="chip" style="--c:#9aa5ae;cursor:default" title="On their calendar"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + " · calendar</i></div>"; });
+        busyOn(d, p.id).forEach(function (x) { h += calChip(x); });
         if (ov.length) h += '<span class="flag">Overlap' + (ov[0][2] != null ? " " + clock(ov[0][2], true) + "–" + clock(ov[0][3], true) : "") + "</span>";
         else if (off && js.length) h += '<span class="flag">Booked on a day off</span>';
         h += "</div>";
@@ -368,16 +369,30 @@
     var place = function (j) { return j.projectId ? "p:" + j.projectId : String(j.address || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24); };
     js.forEach(function (j, i) { var pk = place(j); if (!pk) return; js.slice(i + 1).forEach(function (k) { if (place(k) !== pk) return; var a0 = toMin(j.start) || 0, a1 = toMin(j.end) || 24 * 60, b0 = toMin(k.start) || 0, b1 = toMin(k.end) || 24 * 60; if (Math.max(a0, b0) >= Math.min(a1, b1)) return;
       var c1 = j.crew.filter(function (x) { return x in root; }), c2 = k.crew.filter(function (x) { return x in root; }); if (c1.length && c2.length) root[find(c2[0])] = find(c1[0]); }); });
-    var by = {}; js.forEach(function (j) { var c = j.crew.filter(function (x) { return x in root; }); if (!c.length) return; var r = find(c[0]); (by[r] = by[r] || { ids: [], jobs: [] }).jobs.push(j); c.forEach(function (x) { if (by[r].ids.indexOf(x) < 0) by[r].ids.push(x); }); });
+    /* calendar entries: the same event on several people, or the same title and time that day, is one team */
+    var cal = {}; (D.busy || []).filter(function (x) { return x.date === d && x.person in root; }).forEach(function (x) { var k = String(x.title || "").toLowerCase().replace(/\s+/g, " ").trim() + "|" + (x.start || "") + "|" + (x.end || ""); var g = cal[k] = cal[k] || { id: "cal:" + k, cal: true, client: x.title || "Calendar", title: "", start: x.start, end: x.end, crew: [], ev: {}, src: x, helpers: [] }; if (g.crew.indexOf(x.person) < 0) g.crew.push(x.person); ((x.names || {}).helpers || []).forEach(function (hn) { if (g.helpers.indexOf(hn) < 0) g.helpers.push(hn); }); ((x.names || {}).lead || []).forEach(function (li) { if (li in root && g.crew.indexOf(li) < 0) g.crew.push(li); }); if (x.eventId) g.ev[x.eventId] = 1; });
+    var evk = {}; Object.keys(cal).forEach(function (k) { Object.keys(cal[k].ev).forEach(function (e) { (evk[e] = evk[e] || []).push(k); }); });
+    Object.keys(evk).forEach(function (e) { var ks = evk[e]; for (var i = 1; i < ks.length; i++) { var a = cal[ks[0]], b = cal[ks[i]]; if (a === b) continue; b.crew.forEach(function (c) { if (a.crew.indexOf(c) < 0) a.crew.push(c); }); cal[ks[i]] = a; } });
+    var cals = Object.keys(cal).map(function (k) { return cal[k]; }).filter(function (g, i, a) { return a.indexOf(g) === i; });
+    js = js.concat(cals);
+    /* one team per set of people working together: someone can be in two teams in a day (the store at 8:30, then another job at 10) */
+    js.forEach(function (j) { j.tc = j.crew.filter(function (x) { return x in root; }); });
+    js.forEach(function (j, i) { if (j.cal) return; var pk = place(j); if (!pk) return; js.slice(i + 1).forEach(function (k) { if (k.cal || place(k) !== pk) return; var a0 = toMin(j.start) || 0, a1 = toMin(j.end) || 24 * 60, b0 = toMin(k.start) || 0, b1 = toMin(k.end) || 24 * 60; if (Math.max(a0, b0) >= Math.min(a1, b1)) return;
+      var u = j.tc.concat(k.tc.filter(function (x) { return j.tc.indexOf(x) < 0; })); j.tc = u; k.tc = u.slice(); }); });
+    var by = {}; js.forEach(function (j) { if (!j.tc.length) return; var r = j.tc.slice().sort().join(",") + "|" + (j.helpers || []).slice().sort().join(","); var g = by[r] = by[r] || { ids: j.tc.slice(), jobs: [], helpers: (j.helpers || []).slice() }; g.jobs.push(j); });
     var groups = Object.keys(by).map(function (k) { var g = by[k]; g.ids.sort(function (a, b) { return person(a).name.localeCompare(person(b).name); }); g.jobs.sort(function (a, b) { return (toMin(a.start) || 0) - (toMin(b.start) || 0); }); g.first = toMin(g.jobs[0].start) || 0; return g; })
-      .sort(function (a, b) { return (b.ids.length > 1) - (a.ids.length > 1) || a.first - b.first; });
+      .sort(function (a, b) { return (b.ids.length + b.helpers.length > 1) - (a.ids.length + a.helpers.length > 1) || a.first - b.first; });
     var busyIds = {}; groups.forEach(function (g) { g.ids.forEach(function (i) { busyIds[i] = 1; }); });
     return { groups: groups, free: D.people.filter(function (p) { return !busyIds[p.id] && !isOff(d, p.id); }), off: D.people.filter(function (p) { return !busyIds[p.id] && isOff(d, p.id); }) };
   }
   /* people with no job that day and not off: shown in the Not scheduled row, apart from the jobs */
-  function noJob(d) { return D.people.filter(function (p) { return !jobsOn(d, p.id).length && !isOff(d, p.id); }); }
-  function noJobHtml(d) { var l = noJob(d); return l.length ? '<div class="nojob"><span class="njl">No job yet</span>' + l.map(function (p) { var pt = partsOn(d, p.id); return '<button type="button" class="njp" data-act="newjob" data-date="' + d + '" data-pid="' + esc(p.id) + '" title="Add a work order for ' + esc(p.name) + '"><i style="background:' + esc(p.color) + '"></i>' + esc(first(p.id)) + (pt.length ? " · " + esc(partShort(pt[0])) : "") + "</button>"; }).join("") + "</div>" : ""; }
-  function teamName(ids) { return ids.map(function (i) { return first(i); }).join(" + "); }
+  function namedIn(d, pid) { if (busyOn(d, pid).length || jobsOn(d, pid).length) return null; return (D.busy || []).filter(function (x) { return x.date === d && x.person !== pid && x.names && x.names.ids.indexOf(pid) >= 0; })[0] || null; }
+  function noJob(d) { return D.people.filter(function (p) { return !jobsOn(d, p.id).length && !busyOn(d, p.id).length && !isOff(d, p.id); }); }
+  function calNote(x) { if (!x.names) return ""; var n = [], others = x.names.ids.filter(function (i) { return i !== x.person && !busyOn(x.date, i).some(function (y) { return y.title === x.title; }); });
+    if (others.length) n.push("also names " + others.map(first).join(", ")); x.names.unsure.forEach(function (u) { n.push("“" + u.word.charAt(0).toUpperCase() + u.word.slice(1) + "” could be " + u.ids.map(function (i) { return person(i).name; }).join(" or ")); }); return n.join(" · "); }
+  function calChip(x) { var nt = calNote(x); return '<div class="chip calchip" title="On their calendar"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + " · calendar</i>" + (nt ? '<span class="tag q">' + esc(nt) + "</span>" : "") + "</div>"; }
+  function noJobHtml(d) { var l = noJob(d); return l.length ? '<div class="nojob"><span class="njl">No job yet</span>' + l.map(function (p) { var pt = partsOn(d, p.id), nm = namedIn(d, p.id); if (nm) return '<span class="njp named" title="' + esc(nm.title) + '"><i style="background:' + esc(p.color) + '"></i>' + esc(first(p.id)) + " · named in “" + esc(String(nm.title).slice(0, 40)) + "”</span>"; return '<button type="button" class="njp" data-act="newjob" data-date="' + d + '" data-pid="' + esc(p.id) + '" title="Add a work order for ' + esc(p.name) + '"><i style="background:' + esc(p.color) + '"></i>' + esc(first(p.id)) + (pt.length ? " · " + esc(partShort(pt[0])) : "") + "</button>"; }).join("") + "</div>" : ""; }
+  function teamName(ids, helpers) { return ids.map(function (i) { return first(i); }).concat((helpers || []).map(function (hn) { return hn + " (not on the crew list)"; })).join(" + "); }
   function teamAv(ids) { return '<span class="avs">' + ids.slice(0, 4).map(function (i) { var p = person(i); return '<span class="av" style="--c:' + esc(p.color) + '">' + esc(initials(p)) + "</span>"; }).join("") + "</span>"; }
   function weekTeams() {
     var days = weekDays();
@@ -388,7 +403,7 @@
       var t = teamsOn(d), un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
       h += '<div class="cell tcol' + (d === todayISO() ? " td" : "") + '">';
       if (un.length || hs.length) h += '<div class="team nob"><div class="tn">Not scheduled</div>' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>";
-      t.groups.forEach(function (g) { h += '<div class="team' + (g.ids.length > 1 ? " multi" : "") + '"><div class="tn">' + teamAv(g.ids) + "<b>" + esc(teamName(g.ids)) + "</b></div>" + g.ids.map(function (i) { return partsOn(d, i).map(function (x) { return '<span class="partchip" title="' + esc(x.title || "") + '">' + esc(first(i) + ": " + partShort(x)) + "</span>"; }).join(""); }).join("") + g.jobs.map(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); return chipHtml(j, "").replace("</i>", (miss.length && g.ids.length > 1 ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); }).join("") + "</div>"; });
+      t.groups.forEach(function (g) { h += '<div class="team' + (g.ids.length + g.helpers.length > 1 ? " multi" : "") + '"><div class="tn">' + teamAv(g.ids) + "<b>" + esc(teamName(g.ids, g.helpers)) + "</b></div>" + g.ids.map(function (i) { return partsOn(d, i).map(function (x) { return '<span class="partchip" title="' + esc(x.title || "") + '">' + esc(first(i) + ": " + partShort(x)) + "</span>"; }).join(""); }).join("") + g.jobs.map(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); return (j.cal ? calChip(j.src) : chipHtml(j, "")).replace("</i>", (miss.length && g.ids.length > 1 ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); }).join("") + "</div>"; });
       h += noJobHtml(d);
       if (t.off.length) h += '<div class="tfree off">🌴 Off: ' + esc(t.off.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
       h += "</div>";
@@ -409,10 +424,11 @@
     var nj = noJobHtml(d);
     h += '<div class="dvrow nsrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>Jobs with no one on them · people with no job</small></div></div><div class="dvtrack dvlist">' + (un.length || hs.length ? '<div class="nsjobs">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>" : '<div class="nsjobs none">Every job has someone on it.</div>') + (nj || '<div class="nojob"><span class="njl">No job yet</span><span class="sub">Everyone has a job or is off.</span></div>') + "</div></div>";
     var h0 = "";
-    function prow(p) {
+    function prow(p, g) {
       var off = isOff(d, p.id), req = offOn(d, p.id), js = jobsOn(d, p.id), ov = overlaps(d, p.id), bars = "";
+      if (g) g.jobs.forEach(function (it) { if (!it.cal || busyOn(d, p.id).some(function (y) { return y.title === it.src.title && y.start === it.src.start; })) return; var a = it.start ? toMin(it.start) : DV_A, b = it.end ? toMin(it.end) : DV_B; bars += '<div class="dvbar cal named" style="' + dvPos(a, b) + '" title="Not on their calendar. The entry names them."><b>' + esc(it.client) + " · named in this entry, not on their calendar</b><i></i></div>"; });
       partsOn(d, p.id).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part' + (x.status === "requested" ? " asked" : "") + '" style="' + dvPos(bl[0], bl[1]) + '" title="' + esc(x.title || "") + '"><b>' + esc(partShort(x)) + "</b></div>"; });
-      busyOn(d, p.id).forEach(function (x) { var a = x.start ? toMin(x.start) : DV_A, b = x.end ? toMin(x.end) : DV_B; bars += '<div class="dvbar cal" style="' + dvPos(a, b) + '" title="On their calendar"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + "</i></div>"; });
+      busyOn(d, p.id).forEach(function (x) { var a = x.start ? toMin(x.start) : DV_A, b = x.end ? toMin(x.end) : DV_B; var nt = calNote(x); bars += '<div class="dvbar cal" style="' + dvPos(a, b) + '" title="On their calendar' + (nt ? ": " + esc(nt) : "") + '"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + (nt ? " · " + esc(nt) : "") + "</i></div>"; });
       js.forEach(function (j) { bars += dvJob(j, p.id); });
       if (off) bars = '<div class="dvoff">' + (hol && !hol.half ? esc(hol.note) : "🌴 Off" + (off.note ? " · " + esc(off.note) : "")) + "</div>" + bars;
       else if (req && req.status === "requested") bars = '<div class="dvoff asked">🌴 Asked off</div>' + bars;
@@ -420,12 +436,12 @@
       h0 += '<div class="dvrow' + (ov.length || (off && js.length) ? " conf" : "") + '"><div class="dvname">' + personCell(p).replace(/^<div class="pn">|<\/div>$/g, "") + '</div><div class="dvtrack" data-act="dslot" data-pid="' + esc(p.id) + '" data-drop="' + d + "|" + esc(p.id) + '">' + dvLines() + bars + "</div></div>";
     }
     if (O.group === "team") {
-      var tt = teamsOn(d), teams = tt.groups.filter(function (g) { return g.ids.length > 1; }), inTeam = {};
+      var tt = teamsOn(d), teams = tt.groups.filter(function (g) { return g.ids.length + g.helpers.length > 1; }), inTeam = {};
       if (!teams.length) h += '<div class="dvrow"><div class="dvname"></div><div class="dvtrack dvlist"><div class="nsjobs none">Nobody is working together on ' + esc(shortDay(d)) + '. Everyone is on their own job, has no job yet, or is off.</div></div></div>';
-      teams.forEach(function (g) { g.ids.forEach(function (i) { inTeam[i] = 1; }); h += '<div class="dvteam"><div class="dvteamlbl">' + teamAv(g.ids) + "<b>Team: " + esc(teamName(g.ids)) + "</b><span>" + esc(g.jobs.map(function (j) { return j.client; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(" · ")) + "</span></div>"; h0 = ""; g.ids.forEach(function (i) { prow(person(i)); }); h += h0 + "</div>"; });
+      teams.forEach(function (g) { g.ids.forEach(function (i) { inTeam[i] = 1; }); h += '<div class="dvteam"><div class="dvteamlbl">' + teamAv(g.ids) + "<b>Team: " + esc(teamName(g.ids, g.helpers)) + "</b><span>" + esc(g.jobs.map(function (j) { return j.client; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(" · ")) + "</span></div>"; h0 = ""; g.ids.forEach(function (i) { prow(person(i), g); }); h += h0 + "</div>"; });
       var rest = ppl.filter(function (p) { return !inTeam[p.id]; });
-      if (rest.length) { h += '<div class="dvteamlbl solo"><b>' + (teams.length ? "Everyone else" : "One by one") + "</b></div>"; h0 = ""; rest.forEach(prow); h += h0; }
-    } else { h0 = ""; ppl.forEach(prow); h += h0; }
+      if (rest.length) { h += '<div class="dvteamlbl solo"><b>' + (teams.length ? "Everyone else" : "One by one") + "</b></div>"; h0 = ""; rest.forEach(function (p) { prow(p); }); h += h0; }
+    } else { h0 = ""; ppl.forEach(function (p) { prow(p); }); h += h0; }
     return h + '</div><div class="sub legend">Bars run 8:30 AM to 6 PM, longer on a day with an earlier or later job. Colored = work order · gray = on their calendar · striped = late start, leaving early or an appointment. Tap an empty spot to add a work order at that time. Drag a bar to another person to move it.</div>';
   }
   function personNow(p) {

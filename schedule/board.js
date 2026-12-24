@@ -129,6 +129,25 @@
   }
   function partTypeOf(type) { var t = String(type || ""); return /\b(leave|leaving|left) early\b/i.test(t) ? "leave" : /\b(start|starting) late\b|\blate start\b|\b(come|coming) in late\b/i.test(t) ? "start" : ""; }
   function cfgVal(id) { var r = (raw.holidays || {})[id]; if (!r) return null; try { return JSON.parse(r.value || "null"); } catch (e) { return null; } }
+  /* who a calendar title names: the board's own namedCrew_ rules (full name, unique first name, nickname, last name, aliases) */
+  var NICK = { michael: ['mike', 'mikey'], matthew: ['matt'], steven: ['steve'], stephen: ['steve'], alfredo: ['al', 'alfred'], albert: ['al'], james: ['jim', 'jimmy', 'jamie'], jeffrey: ['jeff'], william: ['will', 'willie', 'bill', 'billy'], louis: ['lou'], lucas: ['luke'], robert: ['rob', 'bob', 'bobby'], thomas: ['tom', 'tommy'], christopher: ['chris'], daniel: ['dan', 'danny'], anthony: ['tony'], joseph: ['joe', 'joey'], nicholas: ['nick'], benjamin: ['ben'], samuel: ['sam'], andrew: ['andy', 'drew'], edward: ['ed', 'eddie'], richard: ['rich', 'rick', 'dick'], david: ['dave'], kenneth: ['ken', 'kenny'], timothy: ['tim'], gregory: ['greg'], jonathan: ['jon'], nathaniel: ['nate'], zachary: ['zach'], patrick: ['pat'], frederick: ['fred'], gerald: ['jerry'], lawrence: ['larry'], ronald: ['ron'], donald: ['don'], raymond: ['ray'], vincent: ['vinny', 'vin'], francis: ['frank'], franklin: ['frank'], douglas: ['doug'], charles: ['charlie', 'chuck'] };
+  function nameMap(crew) { var map = {}, add = function (k, id) { k = String(k || "").toLowerCase().trim(); if (!k || k.length < 2) return; (map[k] = map[k] || {})[id] = 1; };
+    crew.forEach(function (c) { var parts = String(c.name || "").toLowerCase().replace(/[^a-z' ]+/g, " ").trim().split(/\s+/).filter(Boolean); if (!parts.length) return;
+      add(parts.join(" "), c.id); add(parts[0], c.id); (map.__first = map.__first || {})[parts[0]] = ((map.__first || {})[parts[0]] || []).concat([c.id]); (NICK[parts[0]] || []).forEach(function (n) { add(n, c.id); }); if (parts.length > 1) add(parts[parts.length - 1], c.id);
+      if (parts.length > 1) { var ini = parts[parts.length - 1].charAt(0); add(parts[0] + " " + ini, c.id); (NICK[parts[0]] || []).forEach(function (n) { add(n + " " + ini, c.id); }); }
+      String(c.aliases || "").split(/[,;]/).forEach(function (a) { a = a.toLowerCase().replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim(); if (a.length > 1) { add(a, c.id); (map.__alias = map.__alias || {})[a] = c.id; } }); }); return map; }
+  function namesIn(title, map) { var words = " " + String(title || "").toLowerCase().replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ") + " ", found = {}, unsure = [], used = [], al = map.__alias || {};
+    /* an alias set on the board (Settings) wins over a shared first name or nickname, as on the board */
+    Object.keys(al).sort(function (a, b) { return b.length - a.length; }).forEach(function (k) { if (words.indexOf(" " + k + " ") >= 0 && !used.some(function (u) { return u.indexOf(k) >= 0; })) { found[al[k]] = 1; used.push(k); } });
+    Object.keys(map).filter(function (k) { return k !== "__alias" && k !== "__first"; }).sort(function (a, b) { return b.length - a.length; }).forEach(function (k) { if (words.indexOf(" " + k + " ") < 0) return; if (used.some(function (u) { return u.indexOf(k) >= 0; })) return; var ids = Object.keys(map[k]), fn = (map.__first || {})[k] || []; if (ids.length > 1 && fn.length === 1) ids = fn; /* a first name beats someone's last name */ if (ids.length === 1) { found[ids[0]] = 1; used.push(k); } else { unsure.push({ word: k, ids: ids }); used.push(k); } });
+    /* "Adam & Jack 10am …": names joined at the start of the title are the crew on it. One that isn't on the crew list is a helper.
+       Names later in the title ("… Joe T", "… Then Dan F") are clients or places and are left alone. */
+    var helpers = [], leadIds = [], lead = String(title || "").match(/^\s*([A-Za-z']+(?:\s+[A-Z]\.?(?=[\s&+,]|$))?(?:\s*(?:&|\+|,|\band\b)\s*[A-Za-z']+(?:\s+[A-Z]\.?(?=[\s&+,]|$))?)+)/);
+    if (lead) { var toks = lead[1].split(/\s*(?:&|\+|,|\band\b)\s*/i).map(function (t) { return t.trim(); }).filter(Boolean), crewTok = 0, unk = [];
+      toks.forEach(function (t) { var k = t.toLowerCase().replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim(), al = (map.__alias || {})[k], m = map[k] || map[k.split(" ")[0]];
+        if (al) { crewTok++; leadIds.push(al); } else if (m) { crewTok++; var mi = Object.keys(m); if (mi.length === 1) leadIds.push(mi[0]); } else unk.push(t); });
+      if (crewTok && unk.length) helpers = unk; }
+    return { ids: Object.keys(found), unsure: unsure, helpers: helpers, lead: leadIds }; }
   function vals(c) { var m = raw[c] || {}; return Object.keys(m).map(function (k) { return m[k]; }); }
   function sharedLogin(c) { var e = String(c.email || c.calendarId || c.id || "").toLowerCase(), n = String(c.name || "").trim().toLowerCase(); return /^sales@/.test(e) || n === "sales"; }
   function addrOf(x) { x = x || {}; var a = String(x.address || ""), u = String(x.unit || "").trim(); if (!u) return a; u = /^(apt|unit|suite|ste|fl|floor|#)/i.test(u) ? u : "Apt " + u; var i = a.indexOf(","); return i < 0 ? (a ? a + " " + u : u) : a.slice(0, i) + " " + u + a.slice(i); }
@@ -169,7 +188,7 @@
     /* who's off: holidays, and time off as it shows on the board's calendars */
     var timeoff = [], from = addDays(t, -14), to = addDays(t, 120);
     vals("holidays").forEach(function (h) { if (h.type === "cfg" || h.type === "pair" || !/^\d{4}-\d\d-\d\d/.test(String(h.date || ""))) return; var d = String(h.date).slice(0, 10); if (d < from || d > to) return; timeoff.push({ id: "h_" + h.id, person: "*", date: d, note: h.name || "Holiday", half: /half/i.test(String(h.type || "") + " " + String(h.name || "")), status: "ok" }); });
-    var busy = [], holds = [], parts = [], holdCli = cfgVal("cfg_holdcli") || {}, adopted = {};
+    var nmap = nameMap(crew), busy = [], holds = [], parts = [], holdCli = cfgVal("cfg_holdcli") || {}, adopted = {};
     vals("workorders").forEach(function (w) { if (w.adoptEvent && w.adoptEvent.eventId) adopted[w.adoptEvent.eventId] = 1; });
     vals("calevents").forEach(function (e) {
       if (!e.date) return; var d0 = String(e.date).slice(0, 10), d1 = String(e.endDate || e.date).slice(0, 10); if (d1 < from || d0 > to) return;
@@ -178,7 +197,7 @@
       for (var d = d0 < from ? from : d0, n = 0; d <= d1 && d <= to && n < 60; d = addDays(d, 1), n++) {
         if (e.crewId === "__off" || isOffEv(e)) timeoff.push({ id: "e_" + e.id + d, person: cid, date: d, note: String(e.title || "Off").replace(/^off\b\s*[·:-]?\s*/i, "").slice(0, 40) || "Off", status: "ok" });
         else if (partOf(e)) { var pt = partOf(e); parts.push({ id: e.id, person: cid, date: d, kind: pt.kind, at: pt.at, until: pt.until, half: pt.half, word: pt.word, title: e.title || "", status: "ok" }); }
-        else busy.push({ id: e.id, person: cid, date: d, start: e.allDay ? "" : e.start || "", end: e.allDay ? "" : e.end || "", title: e.title || "Busy" });
+        else busy.push({ id: e.id, eventId: e.eventId || "", names: namesIn(e.title, nmap), person: cid, date: d, start: e.allDay ? "" : e.start || "", end: e.allDay ? "" : e.end || "", title: e.title || "Busy" });
       }
     });
     /* requests waiting on a decision */
