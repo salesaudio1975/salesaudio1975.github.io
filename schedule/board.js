@@ -111,13 +111,15 @@
   function sharedLogin(c) { var e = String(c.email || c.calendarId || c.id || "").toLowerCase(), n = String(c.name || "").trim().toLowerCase(); return /^sales@/.test(e) || n === "sales"; }
   function addrOf(x) { x = x || {}; var a = String(x.address || ""), u = String(x.unit || "").trim(); if (!u) return a; u = /^(apt|unit|suite|ste|fl|floor|#)/i.test(u) ? u : "Apt " + u; var i = a.indexOf(","); return i < 0 ? (a ? a + " " + u : u) : a.slice(0, i) + " " + u + a.slice(i); }
   var PAL = ["#2457a6", "#0f766e", "#b45309", "#be185d", "#475569", "#7c3aed", "#c2410c", "#15803d", "#0369a1", "#9f1239"];
-  function hashColor(s) { var h = 0; s = String(s || ""); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return PAL[Math.abs(h) % PAL.length]; }
+  /* the board's own job colors: the same job gets the same color as on the board's schedule (jobColor / woColorKey) */
+  var JC2 = ["#2457a6", "#7a3fe0", "#0f7a6c", "#c2410c", "#b7700a", "#2f7d3b", "#b0306a", "#3b5bdb"];
+  function jobColor(k) { k = String(k || ""); var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0; return JC2[h % JC2.length]; }
 
   /* ---------- the board's tables → the schedule's model ---------- */
   function build(todayISO, addDays) {
     var mem = raw.members || {}, email = String(me && me.email || "").toLowerCase();
     var crew = vals("crew").filter(function (c) { return c.active !== false && !sharedLogin(c); }).sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || "")); });
-    var people = crew.map(function (c, i) { var m = mem[String(c.email || "").toLowerCase()] || {}; return { id: c.id, name: c.name || m.label || c.email || "Tech", email: String(c.email || "").toLowerCase(), role: ({ admin: "Admin", office: "Office", hr: "HR" })[m.role] || "Tech", color: PAL[i % PAL.length] }; });
+    var people = crew.map(function (c, i) { var m = mem[String(c.email || "").toLowerCase()] || {}; return { id: c.id, name: c.name || m.label || c.email || "Tech", email: String(c.email || "").toLowerCase(), role: ({ admin: "Admin", office: "Office", hr: "HR" })[m.role] || "Tech", color: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : PAL[i % PAL.length], techColor: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : "" }; });
     var byEmail = {}; people.forEach(function (p) { if (p.email) byEmail[p.email] = p.id; });
     var projects = raw.projects || {}, tasks = raw.tasks || {}, t = todayISO;
     var visits = vals("visits").filter(function (v) { return String(v.date || "").slice(0, 10) === t; });
@@ -132,7 +134,7 @@
       return {
         id: w.id, src: "wo", number: w.number || "", projectId: w.projectId || "",
         client: p ? (p.name || p.client || "Project") : (s.name || "One-off job"), title: w.title || "", address: p ? addrOf(p) : addrOf(s), phone: p ? (p.phone || p.clientPhone || "") : (s.phone || ""),
-        gate: w.access || "", net: "", notes: w.notes || "", color: hashColor(w.projectId || s.name || w.id),
+        gate: w.access || "", net: "", notes: w.notes || "", color: jobColor(w.projectId || w.title || w.id),
         date: w.date || null, endDate: w.endDate || "", start: w.allDay ? "" : (w.start || ""), end: w.allDay ? "" : (w.end || ""), allDay: !!w.allDay,
         crew: (w.crew || []).slice(), status: status, closeNeeded: status === "done" && st !== "complete", confirmed: w.clientConfirmed === true, askConfirm: w.clientConfirmed === false, outdoor: !!w.outdoor,
         tasks: (w.taskIds || []).map(function (id) { var x = tasks[id]; return x ? { id: id, t: x.title || "Task", done: x.status === "done" } : null; }).filter(Boolean), taskCount: (w.taskIds || []).length,
@@ -174,6 +176,7 @@
   function woNew(o) {
     var id = newId("wo_"), at = stamp(), d = { title: o.title || "", date: o.date || "", start: o.start || "", end: o.end || "", crew: o.crew || [], status: "scheduled", taskIds: [], roomIds: [], access: o.access || "", notes: o.notes || "", createdAt: at, createdBy: me && me.email || "", updatedAt: at, updatedBy: me && me.email || "" };
     if (o.projectId) d.projectId = o.projectId; else d.site = { name: o.siteName || "One-off job", address: o.siteAddress || "", phone: o.sitePhone || "" };
+    if (o.stops && o.stops.length) d.stops = o.stops;
     if (o.clientConfirmed) d.clientConfirmed = true; if (o.outdoor) d.outdoor = true;
     return save([{ op: "set", coll: "workorders", id: id, data: d }]).then(function () { return id; });
   }
@@ -195,12 +198,14 @@
   }
   function setTask(taskId, done) { return save([setRow("tasks", taskId, { status: done ? "done" : "open", doneAt: done ? stamp() : "", doneBy: done ? (me && me.email || "") : "" })]); }
   function setBring(pid, itemId, done) { var p = (raw.projects || {})[pid]; if (!p) return Promise.reject(new Error("That project isn't loaded.")); var l = (p.bring || []).map(function (x) { if (x.id !== itemId) return x; var y = {}; for (var k in x) y[k] = x[k]; y.done = done; y.doneAt = done ? stamp() : ""; y.doneBy = done ? (me && me.email || "") : ""; return y; }); return save([setRow("projects", pid, { bring: l, updatedAt: stamp(), updatedBy: me && me.email || "" })]); }
+  function aiDay(text, date, owner) { return run("woDayAI", [text, { crew: vals("crew").filter(function (c) { return c.active !== false; }).map(function (c) { return String(c.name || "").trim(); }).filter(Boolean), dists: [], hw: [], date: date || "", owner: owner || "" }]); }
+  function addressSuggest(q) { return run("addressSuggest", [q]); }
   function askOff(o) { if (cachedAt) return Promise.reject(new Error("Still getting the latest from the board. Try again in a moment.")); return run("submitTimeOff", [o]); }
   function decideOff(id, yes) { if (cachedAt) return Promise.reject(new Error("Still getting the latest from the board. Try again in a moment.")); return run("decideTimeOff", [id, !!yes, ""]); }
 
   window.ABSBoard = {
     key: key, forget: forget, emailLink: emailLink, useLink: useLink, load: load, loadCached: loadCached, refresh: refresh, cachedAt: function () { return cachedAt; }, loadTasks: loadTasks, poll: poll, build: build,
-    woChange: woChange, woMany: woMany, woNew: woNew, fieldLog: fieldLog, onMyWay: onMyWay, checkIn: checkIn, checkOut: checkOut, setTask: setTask, setBring: setBring, askOff: askOff, decideOff: decideOff,
+    aiDay: aiDay, addressSuggest: addressSuggest, woChange: woChange, woMany: woMany, woNew: woNew, fieldLog: fieldLog, onMyWay: onMyWay, checkIn: checkIn, checkOut: checkOut, setTask: setTask, setBring: setBring, askOff: askOff, decideOff: decideOff,
     boardLink: function (q) { return BOARD_APP + (q || ""); }, raw: function () { return raw; }, me: function () { return me; }
   };
 })();
