@@ -185,3 +185,15 @@ body.tech .toast{bottom:96px}
 .dvoff.asked{background:none;font-weight:500;inset:auto 0 2px 0}
 .dvnow{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);z-index:3;pointer-events:none}
 .seg.vsw{margin-left:12px}.seg.vsw button{font-size:15px;font-weight:700;padding:8px 16px}
+/* team view */
+.teamgrid .gh{border-left:1px solid var(--line)}
+.cell.tcol{cursor:default;min-height:140px}
+.team{border:1px solid var(--line);border-radius:8px;padding:6px;margin-bottom:8px;background:var(--panel)}
+.team.multi{border-color:color-mix(in srgb,var(--ink) 30%,var(--line))}
+.team.nob{border-style:dashed;border-color:#e8892b}
+.team .tn{display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:5px}
+.team .tn b{font-size:13px}
+.avs{display:inline-flex}.avs .av{width:22px;height:22px;font-size:9px;margin-right:-6px;box-shadow:0 0 0 2px var(--panel)}.avs .av:last-child{margin-right:0}
+.dvname .avs{margin-right:4px}
+.tfree{font-size:12px;color:var(--ok,#2f7d3b);margin:4px 2px}.tfree.off{color:var(--muted)}
+.dvrow.team{background:color-mix(in srgb,var(--ink) 3%,var(--panel))}

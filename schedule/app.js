@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26D";
+  var VER = "12-24-26E";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -243,8 +243,8 @@
      OFFICE
      ========================================================= */
   var O = { tab: "week", weekStart: null, days: 5, picked: null, freeDate: null, freeNeed: 2, dayDate: null, view: "week", sort: "az" };
-  try { var op = JSON.parse(localStorage.getItem("abs.sched.office") || "{}"); if (op.view === "day") O.view = "day"; if (op.sort === "time") O.sort = "time"; } catch (e) {}
-  function savePref() { try { localStorage.setItem("abs.sched.office", JSON.stringify({ view: O.view, sort: O.sort })); } catch (e) {} }
+  try { var op = JSON.parse(localStorage.getItem("abs.sched.office") || "{}"); if (op.view === "day") O.view = "day"; if (op.sort === "time") O.sort = "time"; if (op.group === "team") O.group = "team"; } catch (e) {}
+  function savePref() { try { localStorage.setItem("abs.sched.office", JSON.stringify({ view: O.view, sort: O.sort, group: O.group })); } catch (e) {} }
   function weekendBusy(x) { return D.jobs.some(function (j) { return jobOn(j, x); }) || (D.holds || []).some(function (h) { return h.date === x; }); }
   function weekDays() { var out = [], d = O.weekStart, n = O.days === 10 ? 14 : 7; for (var i = 0; i < n; i++) { var x = addDays(d, i), w = dow(x); if ((w !== 0 && w !== 6) || O.weekends || weekendBusy(x)) out.push(x); } return out; }
   function office() {
@@ -255,6 +255,7 @@
     var h = demoBar() + '<div class="top"><div class="logo">A<b>B</b></div><div class="tt"><b>Schedule</b><small>Office · ' + esc(shortDay(todayISO())) + ", " + isoToDate(todayISO()).getUTCFullYear() + "</small></div>" +
       '<div class="tabs">' + tabs.map(function (t) { return '<button type="button" class="tab" data-act="otab" data-t="' + t[0] + '" aria-pressed="' + (O.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
       '<div class="seg vsw" role="group" aria-label="Week or day"><button type="button" data-act="view" data-v="week" aria-pressed="' + (O.tab === "week" && O.view !== "day") + '">📅 Week</button><button type="button" data-act="view" data-v="day" aria-pressed="' + (O.tab === "week" && O.view === "day") + '">🕘 Day</button></div>' +
+      '<div class="seg vsw" role="group" aria-label="Individual or team"><button type="button" data-act="group" data-v="ind" aria-pressed="' + (O.group !== "team") + '">👤 Individual</button><button type="button" data-act="group" data-v="team" aria-pressed="' + (O.group === "team") + '">👥 Team</button></div>' +
       '<div class="sp"></div>' + (isBoard() ? '<button type="button" class="btn" data-act="aiday" title="Paste a day\'s plan and Smart fill makes the work orders">✨ Paste a day\'s plan</button>' : "") + '<button type="button" class="btn rain" data-act="rain">🌧 Rain day: move a day</button><button type="button" class="btn" data-act="timeoff">🌴 Time off</button>' + (isBoard() && !D.me.crewId ? "" : '<button type="button" class="btn" data-act="mode" data-m="tech" title="Switch to the tech view">🚐 Tech view</button>') + '<button type="button" class="btn dk" data-act="newjob">+ Work order</button></div>';
     h += '<div class="wrap">' + leftSide() + '<div class="main">' + (O.tab === "today" ? todayLive() : O.tab === "free" ? freeFull() : weekGrid()) + "</div>" + rightSide() + "</div>";
     return h;
@@ -311,6 +312,7 @@
   function holdChip(hh) { return '<button type="button" class="chip hold calhold" data-act="hold" data-hid="' + esc(hh.id) + '" title="Hold on the shared calendar. Tap to make it a work order, change it or cancel it."><b>' + esc(String(hh.title || "").replace(/^hold\b\s*[·:-]?\s*/i, "") || "Hold") + "</b><i>" + esc(hh.start ? clock(hh.start, true) + "–" + clock(hh.end || hh.start, true) : "All day") + (hh.type ? " · " + (hh.type === "tech" ? "Tech" : "Installers") : "") + "</i></button>"; }
   function weekGrid() {
     if (O.view === "day") return dayView();
+    if (O.group === "team") return weekTeams();
     var days = weekDays();
     var h = '<div class="bar"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><b style="font-size:16px">Week of ' + esc(md(O.weekStart)) + '</b><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button><div class="sp"></div>' +
       '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="' + (O.days === 5) + '">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="' + (O.days === 10) + '">2 weeks</button><button type="button" data-act="view" data-v="day" aria-pressed="false">Day</button></div><button type="button" class="btn sm" data-act="weekends" aria-pressed="' + !!O.weekends + '">' + (O.weekends ? "Hide weekends" : "Show weekends") + "</button></div>";
@@ -348,6 +350,36 @@
   function dvJob(j, pid) { var a = j.start ? toMin(j.start) : DV_A + 30, b = j.end ? toMin(j.end) : DV_B - 150, tcol = pid && isBoard() ? (person(pid).techColor || "") : "";
     return '<button type="button" class="dvbar wo st-' + j.status + (tcol ? " tc" : "") + (!j.crew.length ? " hold" : "") + '" data-act="edit" data-id="' + esc(j.id) + '" draggable="' + !(isBoard() && j.status !== "scheduled") + '" data-drag="' + esc(j.id) + '" data-from="' + esc(pid) + '" style="' + dvPos(a, b) + ";--c:" + esc(j.color) + (tcol ? ";--tc:" + esc(tcol) : "") + '" title="' + esc(j.client + " · " + span(j) + (j.title ? " · " + j.title : "")) + '"><b>' + esc(j.client) + "</b><i>" + esc(span(j) + (j.title ? " · " + j.title : "")) + "</i></button>"; }
   function firstStart(d, pid) { var m = jobsOn(d, pid).map(function (j) { return j.start ? toMin(j.start) : DV_A; }); var ps = partsOn(d, pid).filter(function (x) { return x.kind === "start" && x.at; }); if (!m.length) return 9999 + (isOff(d, pid) ? 1 : 0); return Math.min.apply(null, m) + (ps.length ? 0 : 0); }
+  /* Team: who is working together each day, from who is on each job that day (crews change day to day) */
+  function teamsOn(d) {
+    var ids = D.people.map(function (p) { return p.id; }), root = {}; ids.forEach(function (i) { root[i] = i; });
+    var find = function (x) { while (root[x] !== x) x = root[x] = root[root[x]]; return x; };
+    var js = D.jobs.filter(function (j) { return jobOn(j, d) && j.crew.length; });
+    js.forEach(function (j) { var c = j.crew.filter(function (x) { return x in root; }); for (var i = 1; i < c.length; i++) root[find(c[i])] = find(c[0]); });
+    var by = {}; js.forEach(function (j) { var c = j.crew.filter(function (x) { return x in root; }); if (!c.length) return; var r = find(c[0]); (by[r] = by[r] || { ids: [], jobs: [] }).jobs.push(j); c.forEach(function (x) { if (by[r].ids.indexOf(x) < 0) by[r].ids.push(x); }); });
+    var groups = Object.keys(by).map(function (k) { var g = by[k]; g.ids.sort(function (a, b) { return person(a).name.localeCompare(person(b).name); }); g.jobs.sort(function (a, b) { return (toMin(a.start) || 0) - (toMin(b.start) || 0); }); g.first = toMin(g.jobs[0].start) || 0; return g; })
+      .sort(function (a, b) { return (b.ids.length > 1) - (a.ids.length > 1) || a.first - b.first; });
+    var busyIds = {}; groups.forEach(function (g) { g.ids.forEach(function (i) { busyIds[i] = 1; }); });
+    return { groups: groups, free: D.people.filter(function (p) { return !busyIds[p.id] && !isOff(d, p.id); }), off: D.people.filter(function (p) { return !busyIds[p.id] && isOff(d, p.id); }) };
+  }
+  function teamName(ids) { return ids.map(function (i) { return first(i); }).join(" + "); }
+  function teamAv(ids) { return '<span class="avs">' + ids.slice(0, 4).map(function (i) { var p = person(i); return '<span class="av" style="--c:' + esc(p.color) + '">' + esc(initials(p)) + "</span>"; }).join("") + "</span>"; }
+  function weekTeams() {
+    var days = weekDays();
+    var h = '<div class="bar"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><b style="font-size:16px">Teams · week of ' + esc(md(O.weekStart)) + '</b><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button><div class="sp"></div>' +
+      '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="' + (O.days === 5) + '">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="' + (O.days === 10) + '">2 weeks</button></div><button type="button" class="btn sm" data-act="weekends" aria-pressed="' + !!O.weekends + '">' + (O.weekends ? "Hide weekends" : "Show weekends") + "</button></div>";
+    h += '<div class="gridwrap"><div class="grid teamgrid" style="grid-template-columns:repeat(' + days.length + ',minmax(170px,1fr))">' + days.map(dayHead).join("");
+    days.forEach(function (d) {
+      var t = teamsOn(d), un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
+      h += '<div class="cell tcol' + (d === todayISO() ? " td" : "") + '">';
+      if (un.length || hs.length) h += '<div class="team nob"><div class="tn">Nobody yet</div>' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>";
+      t.groups.forEach(function (g) { h += '<div class="team' + (g.ids.length > 1 ? " multi" : "") + '"><div class="tn">' + teamAv(g.ids) + "<b>" + esc(teamName(g.ids)) + "</b></div>" + g.ids.map(function (i) { return partsOn(d, i).map(function (x) { return '<span class="partchip" title="' + esc(x.title || "") + '">' + esc(first(i) + ": " + partShort(x)) + "</span>"; }).join(""); }).join("") + g.jobs.map(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); return chipHtml(j, "").replace("</i>", (miss.length && g.ids.length > 1 ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); }).join("") + "</div>"; });
+      if (t.free.length) h += '<div class="tfree">Free: ' + esc(t.free.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
+      if (t.off.length) h += '<div class="tfree off">🌴 Off: ' + esc(t.off.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
+      h += "</div>";
+    });
+    return h + '</div></div><div class="sub legend">Team groups people who are on the same work order that day, so it changes as crews change. Switch to Individual to drag jobs between people.</div>';
+  }
   function dayView() {
     var d = O.dayDate || todayISO(), hol = holidayOn(d), now = d === todayISO() ? nowMin() : null;
     var ppl = D.people.slice(); if (O.sort === "time") ppl.sort(function (a, b) { return firstStart(d, a.id) - firstStart(d, b.id) || a.name.localeCompare(b.name); });
@@ -359,6 +391,14 @@
     h += '<div class="dv"><div class="dvrow dvhead"><div class="dvname"></div><div class="dvtrack">' + hrs + "</div></div>";
     var un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
     if (un.length || hs.length) h += '<div class="dvrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Nobody yet<small>Holds and open jobs</small></div></div><div class="dvtrack dvlist">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div></div>";
+    if (O.group === "team") { var tt = teamsOn(d), solo = {};
+      tt.groups.forEach(function (g) { if (g.ids.length < 2) { solo[g.ids[0]] = 1; return; } var bars = "";
+        g.ids.forEach(function (i) { partsOn(d, i).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part" style="' + dvPos(bl[0], bl[1]) + '"><b>' + esc(first(i) + ": " + partShort(x)) + "</b></div>"; }); });
+        g.jobs.forEach(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); bars += dvJob(j, "").replace("</i>", (miss.length ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); });
+        if (now != null && now >= DV_A && now <= DV_B) bars += '<i class="dvnow" style="left:' + ((now - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>';
+        h += '<div class="dvrow team"><div class="dvname">' + teamAv(g.ids) + "<div>" + esc(teamName(g.ids)) + "<small>Team of " + g.ids.length + '</small></div></div><div class="dvtrack">' + bars + "</div></div>"; });
+      ppl = ppl.filter(function (p) { return !tt.groups.some(function (g) { return g.ids.length > 1 && g.ids.indexOf(p.id) >= 0; }); });
+    }
     ppl.forEach(function (p) {
       var off = isOff(d, p.id), req = offOn(d, p.id), js = jobsOn(d, p.id), ov = overlaps(d, p.id), bars = "";
       partsOn(d, p.id).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part' + (x.status === "requested" ? " asked" : "") + '" style="' + dvPos(bl[0], bl[1]) + '" title="' + esc(x.title || "") + '"><b>' + esc(partShort(x)) + "</b></div>"; });
@@ -856,6 +896,7 @@
       case "weekends": O.weekends = !O.weekends; render(); break;
       case "days": O.days = +b.getAttribute("data-n"); O.view = "week"; savePref(); render(); break;
       case "view": O.tab = "week"; O.view = b.getAttribute("data-v"); if (O.view === "day" && !O.dayPicked) O.dayDate = O.weekStart <= todayISO() && todayISO() < addDays(O.weekStart, 7) ? todayISO() : O.weekStart; savePref(); render(); break;
+      case "group": O.tab = "week"; O.group = b.getAttribute("data-v"); savePref(); render(); break;
       case "dsort": O.sort = b.getAttribute("data-v"); savePref(); render(); break;
       case "dgo": var dg = +b.getAttribute("data-n"); O.dayDate = dg ? addDays(O.dayDate, dg) : todayISO(); O.dayPicked = 1; O.weekStart = mondayOf(O.dayDate); render(); break;
       case "dslot": if (O.picked) { moveJob(O.picked, O.dayDate, b.getAttribute("data-pid")); break; } var rc = b.getBoundingClientRect(), mm = DV_A + Math.round(((e.clientX - rc.left) / rc.width) * (DV_B - DV_A) / 30) * 30, st0 = String(Math.floor(mm / 60)).padStart(2, "0") + ":" + String(mm % 60).padStart(2, "0"); editJob(null, { date: O.dayDate, pid: b.getAttribute("data-pid"), start: st0, end: addHours(st0, 2) }); break;
