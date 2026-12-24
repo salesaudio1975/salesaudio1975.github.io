@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26H";
+  var VER = "12-24-26I";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -364,6 +364,10 @@
     var find = function (x) { while (root[x] !== x) x = root[x] = root[root[x]]; return x; };
     var js = D.jobs.filter(function (j) { return jobOn(j, d) && j.crew.length; });
     js.forEach(function (j) { var c = j.crew.filter(function (x) { return x in root; }); for (var i = 1; i < c.length; i++) root[find(c[i])] = find(c[0]); });
+    /* separate work orders at the same project or address with overlapping times count as working together */
+    var place = function (j) { return j.projectId ? "p:" + j.projectId : String(j.address || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24); };
+    js.forEach(function (j, i) { var pk = place(j); if (!pk) return; js.slice(i + 1).forEach(function (k) { if (place(k) !== pk) return; var a0 = toMin(j.start) || 0, a1 = toMin(j.end) || 24 * 60, b0 = toMin(k.start) || 0, b1 = toMin(k.end) || 24 * 60; if (Math.max(a0, b0) >= Math.min(a1, b1)) return;
+      var c1 = j.crew.filter(function (x) { return x in root; }), c2 = k.crew.filter(function (x) { return x in root; }); if (c1.length && c2.length) root[find(c2[0])] = find(c1[0]); }); });
     var by = {}; js.forEach(function (j) { var c = j.crew.filter(function (x) { return x in root; }); if (!c.length) return; var r = find(c[0]); (by[r] = by[r] || { ids: [], jobs: [] }).jobs.push(j); c.forEach(function (x) { if (by[r].ids.indexOf(x) < 0) by[r].ids.push(x); }); });
     var groups = Object.keys(by).map(function (k) { var g = by[k]; g.ids.sort(function (a, b) { return person(a).name.localeCompare(person(b).name); }); g.jobs.sort(function (a, b) { return (toMin(a.start) || 0) - (toMin(b.start) || 0); }); g.first = toMin(g.jobs[0].start) || 0; return g; })
       .sort(function (a, b) { return (b.ids.length > 1) - (a.ids.length > 1) || a.first - b.first; });
@@ -404,15 +408,8 @@
     var un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
     var nj = noJobHtml(d);
     h += '<div class="dvrow nsrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>Jobs with no one on them · people with no job</small></div></div><div class="dvtrack dvlist">' + (un.length || hs.length ? '<div class="nsjobs">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>" : '<div class="nsjobs none">Every job has someone on it.</div>') + (nj || '<div class="nojob"><span class="njl">No job yet</span><span class="sub">Everyone has a job or is off.</span></div>') + "</div></div>";
-    if (O.group === "team") { var tt = teamsOn(d), solo = {};
-      tt.groups.forEach(function (g) { if (g.ids.length < 2) { solo[g.ids[0]] = 1; return; } var bars = "";
-        g.ids.forEach(function (i) { partsOn(d, i).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part" style="' + dvPos(bl[0], bl[1]) + '"><b>' + esc(first(i) + ": " + partShort(x)) + "</b></div>"; }); });
-        g.jobs.forEach(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); bars += dvJob(j, "").replace("</i>", (miss.length ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); });
-        if (now != null && now >= DV_A && now <= DV_B) bars += '<i class="dvnow" style="left:' + ((now - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>';
-        h += '<div class="dvrow team"><div class="dvname">' + teamAv(g.ids) + "<div>" + esc(teamName(g.ids)) + "<small>Team of " + g.ids.length + '</small></div></div><div class="dvtrack">' + dvLines() + bars + "</div></div>"; });
-      ppl = ppl.filter(function (p) { return !tt.groups.some(function (g) { return g.ids.length > 1 && g.ids.indexOf(p.id) >= 0; }); });
-    }
-    ppl.forEach(function (p) {
+    var h0 = "";
+    function prow(p) {
       var off = isOff(d, p.id), req = offOn(d, p.id), js = jobsOn(d, p.id), ov = overlaps(d, p.id), bars = "";
       partsOn(d, p.id).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part' + (x.status === "requested" ? " asked" : "") + '" style="' + dvPos(bl[0], bl[1]) + '" title="' + esc(x.title || "") + '"><b>' + esc(partShort(x)) + "</b></div>"; });
       busyOn(d, p.id).forEach(function (x) { var a = x.start ? toMin(x.start) : DV_A, b = x.end ? toMin(x.end) : DV_B; bars += '<div class="dvbar cal" style="' + dvPos(a, b) + '" title="On their calendar"><b>' + esc(x.title) + "</b><i>" + esc(x.start ? clock(x.start, true) + "–" + clock(x.end || x.start, true) : "All day") + "</i></div>"; });
@@ -420,8 +417,15 @@
       if (off) bars = '<div class="dvoff">' + (hol && !hol.half ? esc(hol.note) : "🌴 Off" + (off.note ? " · " + esc(off.note) : "")) + "</div>" + bars;
       else if (req && req.status === "requested") bars = '<div class="dvoff asked">🌴 Asked off</div>' + bars;
       if (now != null && now >= DV_A && now <= DV_B) bars += '<i class="dvnow" style="left:' + ((now - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>';
-      h += '<div class="dvrow' + (ov.length || (off && js.length) ? " conf" : "") + '"><div class="dvname">' + personCell(p).replace(/^<div class="pn">|<\/div>$/g, "") + '</div><div class="dvtrack" data-act="dslot" data-pid="' + esc(p.id) + '" data-drop="' + d + "|" + esc(p.id) + '">' + dvLines() + bars + "</div></div>";
-    });
+      h0 += '<div class="dvrow' + (ov.length || (off && js.length) ? " conf" : "") + '"><div class="dvname">' + personCell(p).replace(/^<div class="pn">|<\/div>$/g, "") + '</div><div class="dvtrack" data-act="dslot" data-pid="' + esc(p.id) + '" data-drop="' + d + "|" + esc(p.id) + '">' + dvLines() + bars + "</div></div>";
+    }
+    if (O.group === "team") {
+      var tt = teamsOn(d), teams = tt.groups.filter(function (g) { return g.ids.length > 1; }), inTeam = {};
+      if (!teams.length) h += '<div class="dvrow"><div class="dvname"></div><div class="dvtrack dvlist"><div class="nsjobs none">Nobody is working together on ' + esc(shortDay(d)) + '. Everyone is on their own job, has no job yet, or is off.</div></div></div>';
+      teams.forEach(function (g) { g.ids.forEach(function (i) { inTeam[i] = 1; }); h += '<div class="dvteam"><div class="dvteamlbl">' + teamAv(g.ids) + "<b>Team: " + esc(teamName(g.ids)) + "</b><span>" + esc(g.jobs.map(function (j) { return j.client; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(" · ")) + "</span></div>"; h0 = ""; g.ids.forEach(function (i) { prow(person(i)); }); h += h0 + "</div>"; });
+      var rest = ppl.filter(function (p) { return !inTeam[p.id]; });
+      if (rest.length) { h += '<div class="dvteamlbl solo"><b>' + (teams.length ? "Everyone else" : "One by one") + "</b></div>"; h0 = ""; rest.forEach(prow); h += h0; }
+    } else { h0 = ""; ppl.forEach(prow); h += h0; }
     return h + '</div><div class="sub legend">Bars run 8:30 AM to 6 PM, longer on a day with an earlier or later job. Colored = work order · gray = on their calendar · striped = late start, leaving early or an appointment. Tap an empty spot to add a work order at that time. Drag a bar to another person to move it.</div>';
   }
   function personNow(p) {
