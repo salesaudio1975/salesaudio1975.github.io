@@ -225,3 +225,9 @@ body.tech .toast{bottom:96px}
 .dvrng{font-size:11px;color:var(--warn);font-weight:600}
 .dv .dvhead{min-height:0;height:30px}.dvhead .dvname{padding:0 8px;white-space:nowrap;overflow:hidden}
 .bar{min-height:40px}.bar .btn{height:36px;box-sizing:border-box}.holtag{line-height:16px}
+/* team blocks in day view: people on the same job sit together */
+.dvteam{border-top:2px solid var(--accent);border-bottom:2px solid var(--accent);margin:4px 0;box-shadow:inset 3px 0 0 var(--accent)}
+.dvteam .dvrow:last-child{border-bottom:0}
+.dvteamlbl{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:13px;background:var(--accent-soft)}
+.dvteamlbl span{color:var(--muted);font-size:12px}
+.dvteamlbl.solo{background:var(--soft);margin-top:6px}
