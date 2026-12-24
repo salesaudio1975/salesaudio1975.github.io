@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26E";
+  var VER = "12-24-26F";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -242,15 +242,16 @@
   /* =========================================================
      OFFICE
      ========================================================= */
-  var O = { tab: "week", weekStart: null, days: 5, picked: null, freeDate: null, freeNeed: 2, dayDate: null, view: "week", sort: "az" };
-  try { var op = JSON.parse(localStorage.getItem("abs.sched.office") || "{}"); if (op.view === "day") O.view = "day"; if (op.sort === "time") O.sort = "time"; if (op.group === "team") O.group = "team"; } catch (e) {}
-  function savePref() { try { localStorage.setItem("abs.sched.office", JSON.stringify({ view: O.view, sort: O.sort, group: O.group })); } catch (e) {} }
+  var O = { tab: "week", weekStart: null, days: 5, picked: null, freeDate: null, freeNeed: 2, dayDate: null, view: "day", sort: "az" };
+  try { var op = JSON.parse(localStorage.getItem("abs.sched.office2") || "{}"); if (op.view === "week") O.view = "week"; if (op.sort === "time") O.sort = "time"; if (op.group === "team") O.group = "team"; } catch (e) {}
+  function savePref() { try { localStorage.setItem("abs.sched.office2", JSON.stringify({ view: O.view, sort: O.sort, group: O.group })); } catch (e) {} }
   function weekendBusy(x) { return D.jobs.some(function (j) { return jobOn(j, x); }) || (D.holds || []).some(function (h) { return h.date === x; }); }
   function weekDays() { var out = [], d = O.weekStart, n = O.days === 10 ? 14 : 7; for (var i = 0; i < n; i++) { var x = addDays(d, i), w = dow(x); if ((w !== 0 && w !== 6) || O.weekends || weekendBusy(x)) out.push(x); } return out; }
   function office() {
     if (!O.weekStart) { var t = todayISO(); O.weekStart = mondayOf(dow(t) >= 5 || dow(t) === 0 ? addDays(t, 3) : t); }
     if (!O.freeDate) O.freeDate = addDays(todayISO(), dow(todayISO()) === 5 ? 3 : 1);
     if (!O.dayDate) O.dayDate = todayISO();
+    if (O.view === "day" && O.tab === "week" && !O.dayPicked && O.weekStart !== mondayOf(O.dayDate)) O.weekStart = mondayOf(O.dayDate);
     var tabs = [["week", "Week planner"], ["today", "Today, live"], ["free", "Who's free?"], ["tv", "📺 Shop TV"]];
     var h = demoBar() + '<div class="top"><div class="logo">A<b>B</b></div><div class="tt"><b>Schedule</b><small>Office · ' + esc(shortDay(todayISO())) + ", " + isoToDate(todayISO()).getUTCFullYear() + "</small></div>" +
       '<div class="tabs">' + tabs.map(function (t) { return '<button type="button" class="tab" data-act="otab" data-t="' + t[0] + '" aria-pressed="' + (O.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
@@ -320,7 +321,7 @@
     h += '<div class="gridwrap"><div class="grid" style="grid-template-columns:140px repeat(' + days.length + ',minmax(120px,1fr))"><div class="gh"></div>' + days.map(dayHead).join("");
     var unRow = days.map(function (d) { return { d: d, js: D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs: (D.holds || []).filter(function (x) { return x.date === d; }) }; });
     if (unRow.some(function (x) { return x.js.length || x.hs.length; })) {
-      h += '<div class="pn"><span class="av" style="--c:#9aa5ae">?</span><div>Nobody yet<small>Holds and open jobs</small></div></div>';
+      h += '<div class="pn"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>No one on it yet</small></div></div>';
       unRow.forEach(function (x) { h += '<div class="cell' + (x.d === todayISO() ? " td" : "") + '">' + x.js.map(function (j) { return chipHtml(j, ""); }).join("") + x.hs.map(holdChip).join("") + "</div>"; });
     }
     D.people.forEach(function (p) {
@@ -345,7 +346,13 @@
     return h;
   }
   /* day view: one row per person, bars by the hour (7 AM – 7 PM), like the board's Timeline */
-  var DV_A = 7 * 60, DV_B = 19 * 60;
+  var DV_A0 = 8 * 60 + 30, DV_B0 = 18 * 60, DV_A = DV_A0, DV_B = DV_B0;
+  /* 8:30 AM – 6 PM, stretched to the hour when anything that day starts earlier or ends later, so nothing is hidden */
+  function dvRange(d) { var a = DV_A0, b = DV_B0;
+    D.jobs.filter(function (j) { return jobOn(j, d) && j.start; }).concat((D.busy || []).filter(function (x) { return x.date === d && x.start; })).concat((D.holds || []).filter(function (x) { return x.date === d && x.start; })).forEach(function (x) { var s0 = toMin(x.start), e0 = toMin(x.end) || s0 + 60; if (s0 != null && s0 < a) a = Math.floor(s0 / 60) * 60; if (e0 != null && e0 > b) b = Math.ceil(e0 / 60) * 60; });
+    (D.parts || []).filter(function (x) { return x.date === d && x.at; }).forEach(function (x) { var m = toMin(x.at); if (m < a) a = Math.floor(m / 60) * 60; if (m > b) b = Math.ceil(m / 60) * 60; });
+    DV_A = Math.max(0, a); DV_B = Math.min(24 * 60, b); return DV_A !== DV_A0 || DV_B !== DV_B0; }
+  function dvLines() { var h = ""; for (var m = Math.ceil(DV_A / 60) * 60; m < DV_B; m += 60) if (m > DV_A) h += '<i class="dvh" style="left:' + ((m - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>'; return h; }
   function dvPos(a, b) { a = Math.max(DV_A, a); b = Math.min(DV_B, Math.max(b, a + 20)); return "left:" + ((a - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + "%;width:" + ((b - a) / (DV_B - DV_A) * 100).toFixed(2) + "%"; }
   function dvJob(j, pid) { var a = j.start ? toMin(j.start) : DV_A + 30, b = j.end ? toMin(j.end) : DV_B - 150, tcol = pid && isBoard() ? (person(pid).techColor || "") : "";
     return '<button type="button" class="dvbar wo st-' + j.status + (tcol ? " tc" : "") + (!j.crew.length ? " hold" : "") + '" data-act="edit" data-id="' + esc(j.id) + '" draggable="' + !(isBoard() && j.status !== "scheduled") + '" data-drag="' + esc(j.id) + '" data-from="' + esc(pid) + '" style="' + dvPos(a, b) + ";--c:" + esc(j.color) + (tcol ? ";--tc:" + esc(tcol) : "") + '" title="' + esc(j.client + " · " + span(j) + (j.title ? " · " + j.title : "")) + '"><b>' + esc(j.client) + "</b><i>" + esc(span(j) + (j.title ? " · " + j.title : "")) + "</i></button>"; }
@@ -372,7 +379,7 @@
     days.forEach(function (d) {
       var t = teamsOn(d), un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
       h += '<div class="cell tcol' + (d === todayISO() ? " td" : "") + '">';
-      if (un.length || hs.length) h += '<div class="team nob"><div class="tn">Nobody yet</div>' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>";
+      if (un.length || hs.length) h += '<div class="team nob"><div class="tn">Not scheduled</div>' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>";
       t.groups.forEach(function (g) { h += '<div class="team' + (g.ids.length > 1 ? " multi" : "") + '"><div class="tn">' + teamAv(g.ids) + "<b>" + esc(teamName(g.ids)) + "</b></div>" + g.ids.map(function (i) { return partsOn(d, i).map(function (x) { return '<span class="partchip" title="' + esc(x.title || "") + '">' + esc(first(i) + ": " + partShort(x)) + "</span>"; }).join(""); }).join("") + g.jobs.map(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); return chipHtml(j, "").replace("</i>", (miss.length && g.ids.length > 1 ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); }).join("") + "</div>"; });
       if (t.free.length) h += '<div class="tfree">Free: ' + esc(t.free.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
       if (t.off.length) h += '<div class="tfree off">🌴 Off: ' + esc(t.off.map(function (p) { return first(p.id); }).join(", ")) + "</div>";
@@ -381,22 +388,23 @@
     return h + '</div></div><div class="sub legend">Team groups people who are on the same work order that day, so it changes as crews change. Switch to Individual to drag jobs between people.</div>';
   }
   function dayView() {
-    var d = O.dayDate || todayISO(), hol = holidayOn(d), now = d === todayISO() ? nowMin() : null;
+    var d = O.dayDate || todayISO(), hol = holidayOn(d), now = d === todayISO() ? nowMin() : null, stretched = dvRange(d);
     var ppl = D.people.slice(); if (O.sort === "time") ppl.sort(function (a, b) { return firstStart(d, a.id) - firstStart(d, b.id) || a.name.localeCompare(b.name); });
     var h = '<div class="bar"><button type="button" class="btn" data-act="dgo" data-n="-1" aria-label="Day before">‹</button><b style="font-size:16px">' + esc(longDay(d)) + (hol ? " · " + esc(hol.half ? "half day" : hol.note) : "") + '</b><button type="button" class="btn" data-act="dgo" data-n="1" aria-label="Next day">›</button>' + (d !== todayISO() ? '<button type="button" class="btn" data-act="dgo" data-n="0">Today</button>' : "") + '<div class="sp"></div>' +
       '<div class="seg" role="group" aria-label="Order"><button type="button" data-act="dsort" data-v="az" aria-pressed="' + (O.sort !== "time") + '">A–Z</button><button type="button" data-act="dsort" data-v="time" aria-pressed="' + (O.sort === "time") + '">By start time</button></div>' +
       '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="false">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="false">2 weeks</button><button type="button" data-act="view" data-v="day" aria-pressed="true">Day</button></div></div>';
     if (O.picked) { var pj = job(O.picked); if (pj) h += '<div class="alert i" style="margin:0 0 10px">Tap a person\'s row to put <b>' + esc(pj.client) + "</b> on " + esc(shortDay(d)) + '. <u data-act="pick" data-id="' + pj.id + '">Cancel</u></div>'; }
-    var hrs = ""; for (var m = DV_A; m <= DV_B - 60; m += 60) hrs += '<span style="' + dvPos(m, m + 60) + '">' + esc(clock(m, true).replace(":00", "")) + "</span>";
+    var hrs = ""; for (var m = Math.ceil(DV_A / 60) * 60; m < DV_B; m += 60) hrs += '<span style="left:' + ((m - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%' + (m === DV_A ? ";transform:none" : "") + '">' + esc(clock(m, true).replace(":00", "")) + "</span>";
+    if (stretched) h += '<div class="alert i" style="margin:0 0 10px">Showing ' + esc(clock(DV_A) + " to " + clock(DV_B)) + " because something that day starts earlier or ends later than 8:30 AM to 6 PM.</div>";
     h += '<div class="dv"><div class="dvrow dvhead"><div class="dvname"></div><div class="dvtrack">' + hrs + "</div></div>";
     var un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
-    if (un.length || hs.length) h += '<div class="dvrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Nobody yet<small>Holds and open jobs</small></div></div><div class="dvtrack dvlist">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div></div>";
+    if (un.length || hs.length) h += '<div class="dvrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>No one on it yet</small></div></div><div class="dvtrack dvlist">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div></div>";
     if (O.group === "team") { var tt = teamsOn(d), solo = {};
       tt.groups.forEach(function (g) { if (g.ids.length < 2) { solo[g.ids[0]] = 1; return; } var bars = "";
         g.ids.forEach(function (i) { partsOn(d, i).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part" style="' + dvPos(bl[0], bl[1]) + '"><b>' + esc(first(i) + ": " + partShort(x)) + "</b></div>"; }); });
         g.jobs.forEach(function (j) { var miss = g.ids.filter(function (i) { return j.crew.indexOf(i) < 0; }); bars += dvJob(j, "").replace("</i>", (miss.length ? " · not " + esc(miss.map(first).join(", ")) : "") + "</i>"); });
         if (now != null && now >= DV_A && now <= DV_B) bars += '<i class="dvnow" style="left:' + ((now - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>';
-        h += '<div class="dvrow team"><div class="dvname">' + teamAv(g.ids) + "<div>" + esc(teamName(g.ids)) + "<small>Team of " + g.ids.length + '</small></div></div><div class="dvtrack">' + bars + "</div></div>"; });
+        h += '<div class="dvrow team"><div class="dvname">' + teamAv(g.ids) + "<div>" + esc(teamName(g.ids)) + "<small>Team of " + g.ids.length + '</small></div></div><div class="dvtrack">' + dvLines() + bars + "</div></div>"; });
       ppl = ppl.filter(function (p) { return !tt.groups.some(function (g) { return g.ids.length > 1 && g.ids.indexOf(p.id) >= 0; }); });
     }
     ppl.forEach(function (p) {
@@ -407,9 +415,9 @@
       if (off) bars = '<div class="dvoff">' + (hol && !hol.half ? esc(hol.note) : "🌴 Off" + (off.note ? " · " + esc(off.note) : "")) + "</div>" + bars;
       else if (req && req.status === "requested") bars = '<div class="dvoff asked">🌴 Asked off</div>' + bars;
       if (now != null && now >= DV_A && now <= DV_B) bars += '<i class="dvnow" style="left:' + ((now - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%"></i>';
-      h += '<div class="dvrow' + (ov.length || (off && js.length) ? " conf" : "") + '"><div class="dvname">' + personCell(p).replace(/^<div class="pn">|<\/div>$/g, "") + '</div><div class="dvtrack" data-act="dslot" data-pid="' + esc(p.id) + '" data-drop="' + d + "|" + esc(p.id) + '">' + bars + "</div></div>";
+      h += '<div class="dvrow' + (ov.length || (off && js.length) ? " conf" : "") + '"><div class="dvname">' + personCell(p).replace(/^<div class="pn">|<\/div>$/g, "") + '</div><div class="dvtrack" data-act="dslot" data-pid="' + esc(p.id) + '" data-drop="' + d + "|" + esc(p.id) + '">' + dvLines() + bars + "</div></div>";
     });
-    return h + '</div><div class="sub legend">Bars run 7 AM to 7 PM. Colored = work order · gray = on their calendar · striped = late start, leaving early or an appointment. Tap an empty spot to add a work order at that time. Drag a bar to another person to move it.</div>';
+    return h + '</div><div class="sub legend">Bars run 8:30 AM to 6 PM, longer on a day with an earlier or later job. Colored = work order · gray = on their calendar · striped = late start, leaving early or an appointment. Tap an empty spot to add a work order at that time. Drag a bar to another person to move it.</div>';
   }
   function personNow(p) {
     var t = todayISO(), off = isOff(t, p.id); if (off) return { dot: "#9aa5ae", html: "<b>" + esc(first(p.id)) + "</b> off today 🌴" + (off.note && p.id !== "*" ? '<div class="sub">' + esc(off.note) + "</div>" : "") };
