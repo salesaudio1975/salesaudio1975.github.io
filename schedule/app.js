@@ -3,7 +3,7 @@
    All dates and times are Eastern Time (America/New_York). */
 (function () {
   "use strict";
-  var VER = "12-24-26G";
+  var VER = "12-24-26H";
   var TZ = "America/New_York";
   var KEY = "abs.data.v1", MEKEY = "abs.me", MODEKEY = "abs.mode";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -289,7 +289,7 @@
   }
   function freeFull() {
     var days = weekDays();
-    var h = '<div class="bar"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><b style="font-size:16px">Who\'s free · week of ' + esc(md(O.weekStart)) + '</b><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button></div>';
+    var h = '<div class="bar"><div class="navgrp"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button></div><b class="bartitle">Who\'s free · week of ' + esc(md(O.weekStart)) + '</b></div>';
     h += '<div class="gridwrap"><div class="grid" style="grid-template-columns:140px repeat(' + days.length + ',minmax(110px,1fr))"><div class="gh"></div>' + days.map(dayHead).join("");
     D.people.forEach(function (p) {
       h += personCell(p);
@@ -315,13 +315,13 @@
     if (O.view === "day") return dayView();
     if (O.group === "team") return weekTeams();
     var days = weekDays();
-    var h = '<div class="bar"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><b style="font-size:16px">Week of ' + esc(md(O.weekStart)) + '</b><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button><div class="sp"></div>' +
+    var h = '<div class="bar"><div class="navgrp"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button></div><b class="bartitle">Week of ' + esc(md(O.weekStart)) + '</b><div class="sp"></div>' +
       '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="' + (O.days === 5) + '">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="' + (O.days === 10) + '">2 weeks</button><button type="button" data-act="view" data-v="day" aria-pressed="false">Day</button></div><button type="button" class="btn sm" data-act="weekends" aria-pressed="' + !!O.weekends + '">' + (O.weekends ? "Hide weekends" : "Show weekends") + "</button></div>";
     if (O.picked) { var pj = job(O.picked); if (pj) h += '<div class="alert i" style="margin:0 0 10px">Tap a person and day to put <b>' + esc(pj.client) + "</b> there. <u data-act=\"pick\" data-id=\"" + pj.id + '">Cancel</u></div>'; }
     h += '<div class="gridwrap"><div class="grid" style="grid-template-columns:140px repeat(' + days.length + ',minmax(120px,1fr))"><div class="gh"></div>' + days.map(dayHead).join("");
     var unRow = days.map(function (d) { return { d: d, js: D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs: (D.holds || []).filter(function (x) { return x.date === d; }) }; });
     unRow.forEach(function (x) { x.nj = noJobHtml(x.d); });
-    if (unRow.some(function (x) { return x.js.length || x.hs.length || x.nj; })) {
+    {
       h += '<div class="pn"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>No one on it · no job yet</small></div></div>';
       unRow.forEach(function (x) { h += '<div class="cell nscell' + (x.d === todayISO() ? " td" : "") + '">' + x.js.map(function (j) { return chipHtml(j, ""); }).join("") + x.hs.map(holdChip).join("") + x.nj + "</div>"; });
     }
@@ -377,7 +377,7 @@
   function teamAv(ids) { return '<span class="avs">' + ids.slice(0, 4).map(function (i) { var p = person(i); return '<span class="av" style="--c:' + esc(p.color) + '">' + esc(initials(p)) + "</span>"; }).join("") + "</span>"; }
   function weekTeams() {
     var days = weekDays();
-    var h = '<div class="bar"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><b style="font-size:16px">Teams · week of ' + esc(md(O.weekStart)) + '</b><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button><div class="sp"></div>' +
+    var h = '<div class="bar"><div class="navgrp"><button type="button" class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><button type="button" class="btn" data-act="wk" data-n="7" aria-label="Next week">›</button><button type="button" class="btn" data-act="wk" data-n="0">This week</button></div><b class="bartitle">Teams · week of ' + esc(md(O.weekStart)) + '</b><div class="sp"></div>' +
       '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="' + (O.days === 5) + '">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="' + (O.days === 10) + '">2 weeks</button></div><button type="button" class="btn sm" data-act="weekends" aria-pressed="' + !!O.weekends + '">' + (O.weekends ? "Hide weekends" : "Show weekends") + "</button></div>";
     h += '<div class="gridwrap"><div class="grid teamgrid" style="grid-template-columns:repeat(' + days.length + ',minmax(170px,1fr))">' + days.map(dayHead).join("");
     days.forEach(function (d) {
@@ -394,16 +394,16 @@
   function dayView() {
     var d = O.dayDate || todayISO(), hol = holidayOn(d), now = d === todayISO() ? nowMin() : null, stretched = dvRange(d);
     var ppl = D.people.slice(); if (O.sort === "time") ppl.sort(function (a, b) { return firstStart(d, a.id) - firstStart(d, b.id) || a.name.localeCompare(b.name); });
-    var h = '<div class="bar"><button type="button" class="btn" data-act="dgo" data-n="-1" aria-label="Day before">‹</button><b style="font-size:16px">' + esc(longDay(d)) + (hol ? " · " + esc(hol.half ? "half day" : hol.note) : "") + '</b><button type="button" class="btn" data-act="dgo" data-n="1" aria-label="Next day">›</button>' + (d !== todayISO() ? '<button type="button" class="btn" data-act="dgo" data-n="0">Today</button>' : "") + '<div class="sp"></div>' +
+    var h = '<div class="bar"><div class="navgrp"><button type="button" class="btn" data-act="dgo" data-n="-1" aria-label="Day before">‹</button><button type="button" class="btn" data-act="dgo" data-n="1" aria-label="Next day">›</button><button type="button" class="btn" data-act="dgo" data-n="0"' + (d === todayISO() ? ' aria-pressed="true"' : "") + '>Today</button></div><b class="bartitle">' + esc(longDay(d)) + (hol ? ' <span class="holtag">' + esc(hol.half ? "Half day" : hol.note) + "</span>" : "") + '</b><div class="sp"></div>' +
       '<div class="seg" role="group" aria-label="Order"><button type="button" data-act="dsort" data-v="az" aria-pressed="' + (O.sort !== "time") + '">A–Z</button><button type="button" data-act="dsort" data-v="time" aria-pressed="' + (O.sort === "time") + '">By start time</button></div>' +
       '<div class="seg" role="group" aria-label="Show"><button type="button" data-act="days" data-n="5" aria-pressed="false">Week</button><button type="button" data-act="days" data-n="10" aria-pressed="false">2 weeks</button><button type="button" data-act="view" data-v="day" aria-pressed="true">Day</button></div></div>';
     if (O.picked) { var pj = job(O.picked); if (pj) h += '<div class="alert i" style="margin:0 0 10px">Tap a person\'s row to put <b>' + esc(pj.client) + "</b> on " + esc(shortDay(d)) + '. <u data-act="pick" data-id="' + pj.id + '">Cancel</u></div>'; }
     var hrs = ""; for (var m = Math.ceil(DV_A / 60) * 60; m < DV_B; m += 60) hrs += '<span style="left:' + ((m - DV_A) / (DV_B - DV_A) * 100).toFixed(2) + '%' + (m === DV_A ? ";transform:none" : "") + '">' + esc(clock(m, true).replace(":00", "")) + "</span>";
-    if (stretched) h += '<div class="alert i" style="margin:0 0 10px">Showing ' + esc(clock(DV_A) + " to " + clock(DV_B)) + " because something that day starts earlier or ends later than 8:30 AM to 6 PM.</div>";
-    h += '<div class="dv"><div class="dvrow dvhead"><div class="dvname"></div><div class="dvtrack">' + hrs + "</div></div>";
+
+    h += '<div class="dv"><div class="dvrow dvhead"><div class="dvname dvrng"' + (stretched ? ' title="Something that day starts earlier or ends later than 8:30 AM to 6 PM"' : "") + ">" + (stretched ? "⤢ " + esc(clock(DV_A).replace(":00", "") + "–" + clock(DV_B).replace(":00", "")) : "") + '</div><div class="dvtrack">' + hrs + "</div></div>";
     var un = D.jobs.filter(function (j) { return jobOn(j, d) && !j.crew.length; }), hs = (D.holds || []).filter(function (x) { return x.date === d; });
     var nj = noJobHtml(d);
-    if (un.length || hs.length || nj) h += '<div class="dvrow nsrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>Jobs with no one on them · people with no job</small></div></div><div class="dvtrack dvlist">' + (un.length || hs.length ? '<div class="nsjobs">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>" : '<div class="nsjobs none">Every job has someone on it.</div>') + nj + "</div></div>";
+    h += '<div class="dvrow nsrow"><div class="dvname"><span class="av" style="--c:#9aa5ae">?</span><div>Not scheduled<small>Jobs with no one on them · people with no job</small></div></div><div class="dvtrack dvlist">' + (un.length || hs.length ? '<div class="nsjobs">' + un.map(function (j) { return chipHtml(j, ""); }).join("") + hs.map(holdChip).join("") + "</div>" : '<div class="nsjobs none">Every job has someone on it.</div>') + (nj || '<div class="nojob"><span class="njl">No job yet</span><span class="sub">Everyone has a job or is off.</span></div>') + "</div></div>";
     if (O.group === "team") { var tt = teamsOn(d), solo = {};
       tt.groups.forEach(function (g) { if (g.ids.length < 2) { solo[g.ids[0]] = 1; return; } var bars = "";
         g.ids.forEach(function (i) { partsOn(d, i).forEach(function (x) { var bl = partBlock(x, 7 * 60 + 30, 16 * 60 + 30); if (bl) bars += '<div class="dvbar part" style="' + dvPos(bl[0], bl[1]) + '"><b>' + esc(first(i) + ": " + partShort(x)) + "</b></div>"; }); });

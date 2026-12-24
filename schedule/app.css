@@ -208,3 +208,20 @@ body.tech .toast{bottom:96px}
 .nscell{cursor:default}
 .addrmsg{font-size:12px;color:var(--muted);margin-top:4px}
 .addrlist button.on{background:var(--soft)}
+/* fixed nav: arrows and Today stay put whatever the date says */
+.navgrp{display:flex;gap:6px;flex:none}
+.bartitle{font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.holtag{font-size:12px;font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:6px;padding:2px 7px;margin-left:6px;vertical-align:middle}
+.navgrp .btn[aria-pressed=true]{opacity:.55}
+/* dark screens */
+@media (prefers-color-scheme:dark){
+.dvoff{background:repeating-linear-gradient(135deg,#222b33 0 8px,#1d252d 8px 16px);color:var(--muted)}
+.njp{background:var(--ok-soft);border-color:#2f5a3e;color:var(--ok)}
+.njl{color:var(--ok)}
+.partchip,.dvbar.part{background:repeating-linear-gradient(135deg,#3a3016 0 6px,#2f2712 6px 12px);border-color:#5c4a1c;color:#f0cf7a}
+.chip.hold{background:#2b2015!important;color:#f0a35a}
+.team.nob{background:transparent}
+}
+.dvrng{font-size:11px;color:var(--warn);font-weight:600}
+.dv .dvhead{min-height:0;height:30px}.dvhead .dvname{padding:0 8px;white-space:nowrap;overflow:hidden}
+.bar{min-height:40px}.bar .btn{height:36px;box-sizing:border-box}.holtag{line-height:16px}
