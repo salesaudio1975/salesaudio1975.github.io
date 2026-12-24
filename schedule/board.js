@@ -8,7 +8,7 @@
   var PKEY = "abp.phone";
   var API = "https://script.google.com/macros/s/AKfycbzOtTatb-yy62Ig6gBKc_zfWIVBGNMvqbM676_x_3nnFF6TAKuwcLsSk_NNm3Av6ehP/exec";
   var BOARD_APP = "/projects-board/";
-  var raw = {}, versions = null, me = null, tasksLoaded = false;
+  var raw = {}, versions = null, me = null, tasksLoaded = false, CKEY = "abs.boardcache.v1", cachedAt = 0;
 
   function key() { try { var p = JSON.parse(localStorage.getItem(PKEY) || "null"); return p && p.k && p.a ? p : null; } catch (e) { return null; } }
   function forget() { try { localStorage.removeItem(PKEY); } catch (e) {} }
@@ -37,21 +37,57 @@
   }
   function mapOf(list) { var m = {}; (list || []).forEach(function (r) { if (r && r.id != null) m[r.id] = r; }); return m; }
   function take(tables) { Object.keys(tables || {}).forEach(function (c) { raw[c] = mapOf(tables[c]); }); }
-  function load() {
-    return run("bootFast", [null, "first"]).then(function (r) { me = r.me || {}; take(r.tables); versions = r.versions || {}; return true; });
+  /* ---------- saved copy: the last schedule this device saw opens right away, then the board sends only what changed ---------- */
+  function etToday() { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+  function addD(iso, n) { var d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function pick(o, keys) { var x = { id: o.id }; keys.forEach(function (k) { if (o[k] !== undefined && o[k] !== "") x[k] = o[k]; }); return x; }
+  /* keep only what the schedule shows, so the copy stays small; old rows are left out, and the board still sends any change to them */
+  function trimmed() {
+    var t = etToday(), old = addD(t, -45), out = {}, wos = vals("workorders").filter(function (w) { return !w.date || String(w.endDate || w.date) >= old; }), want = {};
+    wos.forEach(function (w) { (w.taskIds || []).forEach(function (id) { want[id] = 1; }); });
+    out.workorders = wos;
+    out.visits = vals("visits").filter(function (v) { return String(v.date || "") >= addD(t, -2) || !v.out; });
+    out.calevents = vals("calevents").filter(function (e) { return String(e.endDate || e.date || "") >= old; }).map(function (e) { return pick(e, ["crewId", "offCrew", "eventId", "title", "date", "endDate", "start", "end", "allDay", "woId", "location"]); });
+    out.projects = vals("projects").map(function (p) { return pick(p, ["name", "client", "address", "unit", "phone", "clientPhone", "status", "bring"]); });
+    out.tasks = vals("tasks").filter(function (x) { return want[x.id]; }).map(function (x) { return pick(x, ["title", "status", "projectId"]); });
+    out.timeoff = vals("timeoff").filter(function (r) { return String(r.end || r.start || "") >= addD(t, -14); }).map(function (r) { return pick(r, ["person", "type", "start", "end", "hold", "denied", "cancelled", "dismissed", "note"]); });
+    out.members = vals("members").map(function (m) { return pick(m, ["label", "role", "status"]); });
+    out.service = vals("service").filter(function (x) { return !x.woId && ["open", "new", ""].indexOf(String(x.status || "open")) >= 0; }).map(function (x) { return pick(x, ["number", "status", "projectId", "contact", "issue", "woId"]); });
+    ["crew", "holidays", "schedmarks"].forEach(function (c) { out[c] = vals(c); });
+    return out;
   }
-  function loadTasks() { if (tasksLoaded) return Promise.resolve(false); tasksLoaded = true; return run("bootFast", [null, "rest"]).then(function (r) { take({ tasks: (r.tables || {}).tasks || [] }); return true; }, function () { tasksLoaded = false; return false; }); }
-  function poll() {
+  var saveT = 0;
+  function saveCache() {
+    clearTimeout(saveT); saveT = setTimeout(function () {
+      var p = key(); if (!p || !versions || !me) return;
+      var v = {}, tb = trimmed(); Object.keys(tb).forEach(function (c) { v[c] = versions[c] == null ? -1 : versions[c]; });
+      try { localStorage.setItem(CKEY, JSON.stringify({ k: p.k.slice(0, 10), at: Date.now(), me: me, versions: v, tables: tb, tasks: tasksLoaded })); } catch (e) { try { localStorage.removeItem(CKEY); } catch (x) {} }
+    }, 400);
+  }
+  /* the saved copy, if it belongs to this device's key: shows right away (marked with its time) while the board is asked what changed */
+  function loadCached() {
+    var p = key(), c = null; if (!p) return false; try { c = JSON.parse(localStorage.getItem(CKEY) || "null"); } catch (e) {}
+    if (!c || c.k !== p.k.slice(0, 10) || !c.tables || !c.versions || Date.now() - c.at > 14 * 864e5) return false;
+    raw = {}; take(c.tables); versions = c.versions; me = c.me || {}; tasksLoaded = !!c.tasks; cachedAt = c.at; return true;
+  }
+  function load() {
+    return run("bootFast", [null, "first"]).then(function (r) { me = r.me || {}; raw = {}; take(r.tables); versions = r.versions || {}; tasksLoaded = false; cachedAt = 0; saveCache(); return true; });
+  }
+  /* after the saved copy: one quick check with the board; only tables that changed come back */
+  function refresh() { return poll(true).then(function () { cachedAt = 0; return true; }); }
+  function loadTasks() { if (tasksLoaded) return Promise.resolve(false); tasksLoaded = true; return run("bootFast", [null, "rest"]).then(function (r) { take({ tasks: (r.tables || {}).tasks || [] }); if (versions && r.versions && r.versions.tasks != null) versions.tasks = r.versions.tasks; saveCache(); return true; }, function () { tasksLoaded = false; return false; }); }
+  function poll(force) {
     if (!versions) return Promise.resolve(false);
-    return run("sync", [versions]).then(function (r) { var ch = Object.keys(r.tables || {}); take(r.tables); versions = r.versions || versions; return ch.length > 0; });
+    return run("sync", [versions]).then(function (r) { var ch = Object.keys(r.tables || {}); take(r.tables); var nv = r.versions || {}; Object.keys(versions).forEach(function (c) { if (nv[c] != null) versions[c] = nv[c]; }); if (ch.length || force) saveCache(); return ch.length > 0; });
   }
   function save(writes) {
+    if (cachedAt) return Promise.reject(new Error("Still getting the latest from the board. Try again in a moment."));
     return run("saveMany", [writes, {}]).then(function (r) {
       /* the board sends back the rows it saved */
       var echo = (r && r.echo) || r || {};
       Object.keys(echo).forEach(function (c) { var e = echo[c]; if (!e || !Array.isArray(e.rows)) return; raw[c] = raw[c] || {}; e.rows.forEach(function (row) { if (row.__del) delete raw[c][row.id]; else raw[c][row.id] = row; }); if (versions && versions[c] === e.o) versions[c] = e.n; else if (versions) versions[c] = -1; });
       writes.forEach(function (w) { if (versions && !(echo[w.coll])) versions[w.coll] = -1; });
-      return r;
+      saveCache(); return r;
     });
   }
   /* a change to a row that's already there: the board wants the whole row, plus which fields changed and what they were */
@@ -98,8 +134,9 @@
         client: p ? (p.name || p.client || "Project") : (s.name || "One-off job"), title: w.title || "", address: p ? addrOf(p) : addrOf(s), phone: p ? (p.phone || p.clientPhone || "") : (s.phone || ""),
         gate: w.access || "", net: "", notes: w.notes || "", color: hashColor(w.projectId || s.name || w.id),
         date: w.date || null, endDate: w.endDate || "", start: w.allDay ? "" : (w.start || ""), end: w.allDay ? "" : (w.end || ""), allDay: !!w.allDay,
-        crew: (w.crew || []).slice(), status: status, closeNeeded: status === "done" && st !== "complete", confirmed: !!w.clientConfirmed, outdoor: !!w.outdoor,
+        crew: (w.crew || []).slice(), status: status, closeNeeded: status === "done" && st !== "complete", confirmed: w.clientConfirmed === true, askConfirm: w.clientConfirmed === false, outdoor: !!w.outdoor,
         tasks: (w.taskIds || []).map(function (id) { var x = tasks[id]; return x ? { id: id, t: x.title || "Task", done: x.status === "done" } : null; }).filter(Boolean), taskCount: (w.taskIds || []).length,
+        stops: (w.stops || []).map(function (x) { var sp = x.projectId && projects[x.projectId], ss = x.site || {}; return { client: sp ? (sp.name || "Project") : (ss.name || x.title || "Stop"), address: sp ? addrOf(sp) : addrOf(ss), start: x.start || "", title: x.title || "", note: x.note || "", gate: x.access || "" }; }),
         bring: p && Array.isArray(p.bring) ? p.bring.filter(function (x) { return x && x.text; }).map(function (x) { return { id: x.id, t: x.text, done: !!x.done }; }) : [],
         photos: [], log: (w.fieldLog || []).slice(), arrivedAt: firstIn || null, doneAt: lastOut || null, lateMin: w.lateMin && String(w.lateAt || "").slice(0, 10) === t ? w.lateMin : 0, returnHandled: !!w.returnHandled,
         est: !w.date ? "No day yet" : !(w.crew || []).length ? "Nobody on it yet" : ""
@@ -108,9 +145,10 @@
     /* who's off: holidays, and time off as it shows on the board's calendars */
     var timeoff = [], from = addDays(t, -14), to = addDays(t, 120);
     vals("holidays").forEach(function (h) { if (h.type === "cfg" || h.type === "pair" || !/^\d{4}-\d\d-\d\d/.test(String(h.date || ""))) return; var d = String(h.date).slice(0, 10); if (d < from || d > to) return; timeoff.push({ id: "h_" + h.id, person: "*", date: d, note: h.name || "Holiday", half: /half/i.test(String(h.type || "") + " " + String(h.name || "")), status: "ok" }); });
-    var busy = [];
+    var busy = [], holds = [];
     vals("calevents").forEach(function (e) {
       if (!e.date) return; var d0 = String(e.date).slice(0, 10), d1 = String(e.endDate || e.date).slice(0, 10); if (d1 < from || d0 > to) return;
+      if (e.crewId === "__hold" && !e.woId) { for (var hd = d0 < from ? from : d0, hn = 0; hd <= d1 && hd <= to && hn < 30; hd = addDays(hd, 1), hn++) holds.push({ id: e.id, date: hd, start: e.allDay ? "" : e.start || "", end: e.allDay ? "" : e.end || "", title: e.title || "Hold" }); return; }
       var cid = e.crewId === "__off" ? e.offCrew : e.crewId; if (!cid || cid === "__hold" || e.woId) return;
       for (var d = d0 < from ? from : d0, n = 0; d <= d1 && d <= to && n < 60; d = addDays(d, 1), n++) {
         if (e.crewId === "__off" || isOffEv(e)) timeoff.push({ id: "e_" + e.id + d, person: cid, date: d, note: String(e.title || "Off").replace(/^off\b\s*[·:-]?\s*/i, "").slice(0, 40) || "Off", status: "ok" });
@@ -124,7 +162,7 @@
     });
     var mine = people.filter(function (p) { return p.email === email; })[0];
     var openService = vals("service").filter(function (s) { return !s.woId && ["open", "new", ""].indexOf(String(s.status || "open")) >= 0; }).map(function (s) { var p = projects[s.projectId] || {}; return { id: s.id, number: s.number || "", client: p.name || s.contact || "Service call", issue: s.issue || "" }; });
-    return { v: 1, src: "board", people: people, jobs: jobs, timeoff: timeoff, busy: busy, service: openService,
+    return { v: 1, src: "board", people: people, jobs: jobs, timeoff: timeoff, busy: busy, holds: holds, service: openService,
       projects: vals("projects").filter(function (p) { return !/closed|archived|lost|done/i.test(String(p.status || "")); }).map(function (p) { return { id: p.id, name: p.name || p.client || p.id, address: addrOf(p) }; }).sort(function (a, b) { return a.name.localeCompare(b.name); }),
       me: { email: email, name: (mem[email] || {}).label || (mine && mine.name) || email.split("@")[0], crewId: mine ? mine.id : null, staff: !!(me && (me.isAdmin || me.isOffice)), admin: !!(me && me.isAdmin) } };
   }
@@ -157,11 +195,11 @@
   }
   function setTask(taskId, done) { return save([setRow("tasks", taskId, { status: done ? "done" : "open", doneAt: done ? stamp() : "", doneBy: done ? (me && me.email || "") : "" })]); }
   function setBring(pid, itemId, done) { var p = (raw.projects || {})[pid]; if (!p) return Promise.reject(new Error("That project isn't loaded.")); var l = (p.bring || []).map(function (x) { if (x.id !== itemId) return x; var y = {}; for (var k in x) y[k] = x[k]; y.done = done; y.doneAt = done ? stamp() : ""; y.doneBy = done ? (me && me.email || "") : ""; return y; }); return save([setRow("projects", pid, { bring: l, updatedAt: stamp(), updatedBy: me && me.email || "" })]); }
-  function askOff(o) { return run("submitTimeOff", [o]); }
-  function decideOff(id, yes) { return run("decideTimeOff", [id, !!yes, ""]); }
+  function askOff(o) { if (cachedAt) return Promise.reject(new Error("Still getting the latest from the board. Try again in a moment.")); return run("submitTimeOff", [o]); }
+  function decideOff(id, yes) { if (cachedAt) return Promise.reject(new Error("Still getting the latest from the board. Try again in a moment.")); return run("decideTimeOff", [id, !!yes, ""]); }
 
   window.ABSBoard = {
-    key: key, forget: forget, emailLink: emailLink, useLink: useLink, load: load, loadTasks: loadTasks, poll: poll, build: build,
+    key: key, forget: forget, emailLink: emailLink, useLink: useLink, load: load, loadCached: loadCached, refresh: refresh, cachedAt: function () { return cachedAt; }, loadTasks: loadTasks, poll: poll, build: build,
     woChange: woChange, woMany: woMany, woNew: woNew, fieldLog: fieldLog, onMyWay: onMyWay, checkIn: checkIn, checkOut: checkOut, setTask: setTask, setBring: setBring, askOff: askOff, decideOff: decideOff,
     boardLink: function (q) { return BOARD_APP + (q || ""); }, raw: function () { return raw; }, me: function () { return me; }
   };
